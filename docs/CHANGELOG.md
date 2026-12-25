@@ -18,6 +18,23 @@
 
 ## 未发布
 
+- **动量观点只持有同向资产**：桶内各资产原先按动量分数的绝对值加权，“看多”会买进正在下跌的
+  资产，跌得越多买得越多，1184 条腿里有 154 条与自身动量相反。现在只取与观点同向的分数
+  归一，与设计稿的“正分截面归一”一致；默认情景目标权重单边变动 0.59 个百分点，委员会
+  组合年化由 0.56% 到 0.60%。引擎版本升到 v1.6.0。
+  验收：`tests/backend/test_property_views.py::test_momentum_view_only_holds_assets_moving_with_it`。
+
+- **信号卡片与计算同一个置信度，弃权写全**：动量卡片原先显示另一套公式算的 48%，实际进入
+  Ω 的是 53% 至 57%，现在显示后者的平均；Risk Parity 是先验，没有置信度，不再显示固定
+  的 85%。时钟和股债利差没有表态的资产桶全部列为弃权，不再只写外汇。
+  验收：`tests/backend/test_property_views.py::test_signal_card_shows_the_confidence_that_reaches_omega`、
+  `tests/backend/test_property_views.py::test_every_bucket_is_either_spoken_for_or_abstained`。
+
+- **“专家意见冲突”只算真的反对**：一条观点加仓时其他桶都会小额减仓，原先这也算反对意见，
+  54 期乘 7 个桶全部被判成冲突；现在只有两条已采纳的观点直接对同一桶给出相反方向才算，
+  剩 125 处。
+  验收：`tests/backend/test_outcomes_committee.py::test_conflict_means_two_views_disagree_about_the_same_bucket`。
+
 - **后验收益与目标权重同源**：溯源页的“后验收益”原先把被截断和被弃用的观点按原始强度算
   进去，与权重对不上：默认情景中国债券写成 −70bp，实际采纳的观点对应 +7bp。现在只计入
   实际采纳的强度，由它反推出来的组合就是投影前的目标。

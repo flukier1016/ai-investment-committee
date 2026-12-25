@@ -897,8 +897,12 @@ function SignalCard({ signal, bucketById, selected, onOpen }: {
           <div className="card-subline">{t(LAYER_LABELS[signal.layer] ?? signal.layer)} · {t(VIEW_TYPE_LABELS[signal.view_type] ?? signal.view_type)}</div>
         </div>
         <div className="confidence">
-          <span>{t('置信度')}</span><b>{fmtPct(signal.confidence)}</b>
-          <div className="mini-track"><span style={{ width: `${signal.confidence * 100}%` }}></span></div>
+          {signal.layer === 'strategic' ? <span>{t('先验，不设置信度')}</span> : (
+            <>
+              <span>{t('置信度')}</span><b>{fmtPct(signal.confidence)}</b>
+              <div className="mini-track"><span style={{ width: `${signal.confidence * 100}%` }}></span></div>
+            </>
+          )}
         </div>
       </div>
       <div className="chips">
@@ -925,7 +929,7 @@ function SignalDetails({ signal }: { signal: TracedSignal }) {
       <Kv k={t('方法')} v={METHOD_INFO[signal.method].name} />
       <Kv k={t('层级')} v={t(LAYER_LABELS[signal.layer] ?? signal.layer)} />
       <Kv k={t('观点类型')} v={t(VIEW_TYPE_LABELS[signal.view_type] ?? signal.view_type)} />
-      <Kv k={t('置信度')} v={fmtPct(signal.confidence)} />
+      <Kv k={t('置信度')} v={signal.layer === 'strategic' ? t('先验，不设置信度') : fmtPct(signal.confidence)} />
       <Kv k={t('专家版本')} v={`${signal.agent_id} / ${signal.agent_version}`} />
       <Kv k={t('代码版本')} v={signal.code_version} />
       <Kv k={t('来源引用')} v={signal.source_refs.join(', ')} />

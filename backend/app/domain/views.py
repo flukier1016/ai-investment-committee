@@ -1,7 +1,7 @@
 """观点标准化：三种战术信号 → Black-Litterman 观点行 (P, Q, Ω)。
 
 纪律（V3 第三节）：
-- P 腿内权重来自确定性规则（TSMOM 用动量分数截面归一，
+- P 腿内权重来自确定性规则（TSMOM 只取与观点同向的动量分数归一，
   Clock/ERP 用 Risk Parity 桶内战略权重），多头腿归一为 +1、空头腿为 -1；
 - Q 由信号分数 × 校准尺度得到，单条信号倾斜截断在 ±Q_CAP，每条观点写明
   数值代入和是否截断（Q_derivation、tilt、tilt_raw）；
@@ -18,6 +18,7 @@ from ..schemas.config import AllocationConfig
 from ..schemas.decision import TracedSignal, View
 from . import universe
 from .labels import BUCKET_ZH
+from .signals import tsmom_confidence
 
 # Q 校准尺度（年化观点收益 / 单位信号分数），Demo 校准值并写入推导
 TSMOM_Q_SCALE = 0.005
@@ -95,7 +96,7 @@ def build_views(signals: dict[str, TracedSignal], tsmom_detail: dict,
             P={k: round(v, 4) for k, v in P.items()}, P_derivation=p_deriv,
             Q=round(q, 5),
             Q_derivation=f"先验隐含收益 P·π = {anchor:+.3%}；信号倾斜 = {tilt_deriv} = "
-                         f"{raw_tilt:+.3%}{capped}；Q = {q:+.3%}。",
+                         f"{raw_tilt:+.3%}{capped}；Q = {q:+.3%}（年化）。",
             tilt=tilt, tilt_raw=raw_tilt,
             confidence=used_conf, confidence_derivation=conf_deriv,
             view_variance=vv, Omega=om,
@@ -109,16 +110,18 @@ def build_views(signals: dict[str, TracedSignal], tsmom_detail: dict,
         for b, direction in ts.values.items():
             if b == "cash" or not isinstance(direction, (int, float)) or direction == 0:
                 continue
-            members = {a: abs(scores.get(a, 0.0)) for a in universe.assets_in_bucket(b)}
-            P = _leg(members, 1)
-            mean_score = float(np.mean([scores.get(a, 0.0) for a in members]))
+            # 只用与观点同向的分数：按绝对值加权会让“看多”买进正在下跌的资产，跌得越多买得越多
+            aligned = {a: max(scores.get(a, 0.0) * direction, 0.0) for a in universe.assets_in_bucket(b)}
+            P = {a: w for a, w in _leg(aligned).items() if w > 0}
+            mean_score = tsmom_detail["bucket_scores"][b]
             q = float(np.clip(mean_score, -2.0, 2.0)) * TSMOM_Q_SCALE
-            conf = min(0.75, 0.50 + 0.10 * abs(mean_score))
+            conf = tsmom_confidence(mean_score)
             zh = BUCKET_ZH[b]
             trend = "转强" if direction > 0 else "偏弱"
             add(
                 f"view_tsmom_{b}", f"{zh}趋势{trend}", [ts.signal_id], P,
-                f"{zh}桶内资产按 |12-1 动量/60日波动率| 截面归一为 {_fmt_leg(P)}。",
+                f"{zh}桶内 {len(aligned)} 项资产中 {len(P)} 项的 12-1 动量与观点同向，"
+                f"按动量/60日波动率归一为 {_fmt_leg(P)}。",
                 q,
                 f"桶内标准化动量均值 {mean_score:+.3f}（截断 ±2）× 收益尺度 {TSMOM_Q_SCALE:.2%}",
                 conf,

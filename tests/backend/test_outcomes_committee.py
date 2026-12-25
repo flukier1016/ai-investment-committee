@@ -166,6 +166,24 @@ def test_committee_review_refs_are_traceable(config):
             assert refs["rule"] in valid_rules
 
 
+@pytest.mark.parametrize("asof", ["2022-10-14", "2024-02-29", "2025-06-30", "2026-07-09"])
+def test_conflict_means_two_views_disagree_about_the_same_bucket(asof, config):
+    """归因含预算中性的资金腾挪：一条观点加仓，别的桶都会小额减仓，那不算专家意见冲突。"""
+    record = run_decision("conflict", asof, config)
+    flagged = {c["refs"]["bucket"]: c["refs"]["view_ids"]
+               for c in build_committee_review(record)["challenges"] if c["kind"] == "conflict"}
+    for bucket in universe.bucket_ids():
+        members = set(universe.assets_in_bucket(bucket))
+        push = {v["view_id"]: sum(w for a, w in v["P"].items() if a in members) * v["lambda"]
+                for v in record.bl_inputs["views"]}
+        opinions = {k: x for k, x in push.items() if abs(x) > 5e-4}
+        disagree = min(opinions.values(), default=0) < 0 < max(opinions.values(), default=0)
+        assert (bucket in flagged) is disagree, bucket
+        if disagree:
+            assert set(flagged[bucket]) == set(opinions)
+    assert "cash" not in flagged and 1 <= len(flagged) < 7
+
+
 def test_committee_counts_match_record(config):
     record = run_decision("recovery_2026", "2026-07-09", config)
     review = build_committee_review(record)

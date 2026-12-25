@@ -114,7 +114,7 @@ export const dictCore: Record<string, string> = {
   '目标': 'Target',
   '汇总桶下钻 · 底层标的': 'Bucket Drill-Down · Underlying Assets',
   '个标的 · ': ' assets · ',
-  '标的': 'Asset', '先验': 'Prior',
+  '标的': 'Asset', '先验': 'Prior', '先验，不设置信度': 'Prior, no confidence level',
   '桶内标的加总': 'Bucket sum',
   '✓ 等于桶目标': '✓ equals bucket target', '✗ 与桶目标不符': '✗ differs from bucket target',
   '观点贡献归因 · 按汇总桶展开': 'View Attribution · Expand by Bucket',

@@ -198,7 +198,7 @@ export default function WeeklyPage() {
                   >
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 8px', alignItems: 'baseline' }}>
                       <b style={{ color, fontSize: 13 }}>{s.method_name}</b>
-                      <span className="kpi-label">{t(LAYER_ZH[s.layer] ?? s.layer)} · {t('置信度')} {fmtPct(s.confidence, 0)}</span>
+                      <span className="kpi-label">{t(LAYER_ZH[s.layer] ?? s.layer)} · {s.layer === 'strategic' ? t('先验') : `${t('置信度')} ${fmtPct(s.confidence, 0)}`}</span>
                     </div>
                     <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>{s.rationale}</p>
                     {s.abstain.length > 0 && (

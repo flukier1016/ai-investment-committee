@@ -283,17 +283,21 @@ def build_committee_review(record: DecisionRecord) -> dict:
             },
         })
 
-    # --- 质疑 3：方法间方向冲突（同一桶上有正有负的观点贡献） ---
+    # --- 质疑 3：方法间方向冲突（已采纳的观点直接对同一桶给出相反方向） ---
+    # 归因里的贡献含预算中性的资金腾挪：一条观点加仓，其他桶都会出现小额减仓，
+    # 那不是专家对这些桶有意见，所以方向只看观点自己的腿。
     for bucket, parts in record.attribution.items():
         view_parts = {k: x for k, x in parts.items() if k not in ("prior", "guardrail")}
-        pos = [k for k, x in view_parts.items() if x > 5e-4]
-        neg = [k for k, x in view_parts.items() if x < -5e-4]
+        members = universe.assets_in_bucket(bucket)
+        push = {v["view_id"]: v["lambda"] * sum(v["P"].get(a, 0.0) for a in members) for v in views}
+        pos = [k for k, x in push.items() if x > 5e-4]
+        neg = [k for k, x in push.items() if x < -5e-4]
         if pos and neg:
             challenges.append({
                 "id": f"challenge_conflict_{bucket}",
                 "kind": "conflict",
                 "text": f"{BUCKET_ZH.get(bucket, bucket)}上专家意见相互冲突："
-                        f"{len(pos)} 条观点加仓、{len(neg)} 条观点减仓——委员会真的有共识吗？",
+                        f"{len(pos)} 条观点主张加仓、{len(neg)} 条主张减仓——委员会真的有共识吗？",
                 "refs": {"bucket": bucket, "view_ids": pos + neg},
                 "response": {
                     "text": "分歧本身是委员会架构的特性而非缺陷：各方法收益来源正交、"

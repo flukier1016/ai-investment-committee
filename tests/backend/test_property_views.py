@@ -139,6 +139,46 @@ def test_momentum_direction_follows_the_trend(drift, direction, config):
     assert set(values.values()) == {direction}
 
 
+def test_momentum_view_only_holds_assets_moving_with_it(replay, config):
+    """设计稿写的是“正分截面归一”：看多观点不买正在下跌的资产，更不能跌得越多买得越多。"""
+    record, order, _ = replay
+    detail = tsmom_signal(load_slice(record.asof[:10]), config)[1]
+    seen = 0
+    for view in record.bl_inputs["views"]:
+        bucket = view["view_id"].removeprefix("view_tsmom_")
+        if bucket not in detail["bucket_scores"]:
+            continue
+        direction = np.sign(view["tilt_raw"])
+        aligned = {a: detail["asset_scores"][a] * direction for a in universe.assets_in_bucket(bucket)}
+        total = sum(v for v in aligned.values() if v > 0)
+        expected = {a: v / total for a, v in aligned.items() if v > 0}
+        assert view["P"] == pytest.approx(expected, abs=1e-4), view["view_id"]
+        seen += 1
+    assert seen >= 3
+
+
+def test_signal_card_shows_the_confidence_that_reaches_omega(replay):
+    """卡片和观点原先各有一套动量置信度公式，卡片写 48%，进 Ω 的是 53% 至 57%。"""
+    record, *_ = replay
+    for signal in record.signals_by_id.values():
+        used = [v["confidence"] for v in record.bl_inputs["views"]
+                if v["source_signal_ids"] == [signal.signal_id]]
+        if used:
+            assert signal.confidence == pytest.approx(np.mean(used), abs=0.0051), signal.method
+
+
+def test_every_bucket_is_either_spoken_for_or_abstained(replay):
+    """既没有方向也没有弃权标记的桶，看起来像漏算。"""
+    record, *_ = replay
+    for signal in record.signals_by_id.values():
+        if signal.layer == "strategic":
+            continue
+        spoken = {b for v in record.bl_inputs["views"] if v["source_signal_ids"] == [signal.signal_id]
+                  for b in {universe.bucket_of()[a] for a in v["P"]}}
+        assert spoken | set(signal.abstain) == set(universe.bucket_ids()), signal.method
+        assert not spoken & set(signal.abstain), signal.method
+
+
 def test_clock_probabilities_are_a_distribution_and_rise_with_growth(config):
     prices = _prices(0.0)
 

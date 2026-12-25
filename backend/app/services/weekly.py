@@ -106,8 +106,8 @@ def _to_markdown(r: dict) -> str:
         "",
     ]
     for s in r["signals"]:
-        layer = "战略底仓" if s["layer"] == "strategic" else "战术偏离"
-        lines.append(f"- **{s['method_name']}**（{layer}，置信度 {s['confidence']:.0%}）："
+        role = "战略底仓，作为先验" if s["layer"] == "strategic" else f"战术偏离，置信度 {s['confidence']:.0%}"
+        lines.append(f"- **{s['method_name']}**（{role}）："
                      f"{s['rationale']}")
     lines += [
         "",

@@ -73,7 +73,7 @@ function ScenarioCard({ bundle, scenarioMeta, role, bucketMax }: {
             }}>
               <div style={{ fontSize: 12.5 }}>
                 <b>{s.method_name}</b>
-                <span style={{ color: 'var(--muted)', marginLeft: 8 }}>{t('置信度')} {fmtPct(s.confidence, 0)}</span>
+                <span style={{ color: 'var(--muted)', marginLeft: 8 }}>{s.layer === 'strategic' ? t('先验') : `${t('置信度')} ${fmtPct(s.confidence, 0)}`}</span>
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.5 }}>{s.rationale}</div>
             </div>

@@ -75,7 +75,7 @@ def risk_parity_signal(slice_: MarketSlice, config: AllocationConfig, sigma: np.
         layer="strategic", view_type="risk_budget",
         asof=slice_.asof.isoformat(),
         values={k: round(v, 4) for k, v in bucket_w.items()},
-        strength={}, confidence=0.85, horizon_days=252,
+        strength={}, confidence=1.0, horizon_days=252,  # 先验没有 Ω，不参与置信度折减
         rationale="估计 26 个风险资产协方差，四大类等风险贡献、桶内逆波动率，投影到约束内后汇总为 7 个展示桶的战略底仓。",
         abstain=[],
         agent_id="risk_parity_expert", agent_version=AGENT_VERSION,
@@ -90,6 +90,11 @@ def risk_parity_signal(slice_: MarketSlice, config: AllocationConfig, sigma: np.
         source_refs=["px:all_27_assets"],
     )
     return signal, weights, detail
+
+
+def tsmom_confidence(mean_score: float) -> float:
+    """一个桶的动量观点置信度：趋势越强越高，封顶 75%。信号卡片和 Ω 用同一个数。"""
+    return min(0.75, 0.50 + 0.10 * abs(mean_score))
 
 
 def tsmom_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedSignal, dict]:
@@ -115,7 +120,8 @@ def tsmom_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedS
                   for b, s in bucket_scores.items()}
     strength = {b: round(min(abs(s), 3.0) / 3.0, 3) for b, s in bucket_scores.items()}
     active = [b for b, d in directions.items() if d != 0]
-    conf = 0.45 + 0.15 * min(1.0, float(np.mean([strength[b] for b in active])) if active else 0.0)
+    # 每个桶各有一条观点和自己的置信度，卡片显示它们的平均
+    conf = float(np.mean([tsmom_confidence(bucket_scores[b]) for b in active])) if active else 0.0
     signal = TracedSignal(
         signal_id=_sig_id(slice_, "tsmom"),
         method="tsmom", method_name=METHOD_NAMES["tsmom"],
@@ -173,7 +179,7 @@ def clock_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedS
         confidence=round(prob, 2), horizon_days=90,
         rationale=f"最新可见 PMI={pmi[-1]:.1f}、CPI同比={cpi[-1]:.2f}%（{latest_month}，按发布日过滤），"
                   f"增长轴 {growth_axis:+.2f}、通胀轴 {inflation_axis:+.2f} → {REGIME_ZH[regime]}象限概率 {prob:.0%}。",
-        abstain=["fx"],
+        abstain=[b for b in universe.bucket_ids() if b not in tilts],
         agent_id="clock_expert", agent_version=AGENT_VERSION,
         code_version=code_version(),
         params={"growth_axis": "PMI-50 与 3 个月 PMI 变化", "inflation_axis": "CPI-2.5 与 3 个月 CPI 变化",
@@ -218,7 +224,8 @@ def erp_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedSig
         rationale=f"股债利差 {current:.2%}，处于近 {len(gap)} 个交易日的 {pct:.0%} 分位"
                   f"{'（可见历史不足三年）' if len(gap) < window else ''}。{stance}。"
                   "仅对中国股债发言，商品/外汇/海外资产/现金显式弃权。",
-        abstain=["foreign_equity", "foreign_bond", "commodity", "fx", "cash"],
+        abstain=[b for b in universe.bucket_ids()
+                 if not direction or b not in ("cn_equity", "cn_bond")],
         agent_id="erp_expert", agent_version=AGENT_VERSION,
         code_version=code_version(),
         params={"equity_yield": "CSI300_E/P", "bond_yield": "CGB10Y",
