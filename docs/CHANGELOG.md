@@ -26,6 +26,13 @@
   验收：`tests/backend/test_property_black_litterman.py::test_raising_confidence_never_weakens_the_view`、
   `tests/backend/test_property_black_litterman.py::test_views_at_a_limit_equal_textbook_views_with_less_confidence`。
 
+- **归因、投影和业绩公式按定义逐项核对**：原先改错其中一处，只有接口样本会变，说不出错在哪里；现在每一段归因、
+  后验收益、组合波动、投影距离、夏普和换手都在测试里按定义独立重算。同时修正两处：τ 调得很小时权重会跟着变，
+  某类资产的上限压到零时观点的资产份额是随机的。溯源页的后验收益标明是相对现金的超额收益。
+  验收：`tests/backend/test_property_views.py::test_every_attribution_segment_is_that_views_own_push`、
+  `tests/backend/test_property_views.py::test_tau_cancels_out_of_the_weights`、
+  `tests/backend/test_property_constraints.py::test_group_limits_are_enforced_by_the_projection_not_by_rounding`。
+
 - **周末的决策不再倒回周五买入**：宏观数据常在周末公布，用它做的决策在结果账本里却从上周五收盘起算
   收益；现在按下一个交易日的收盘建仓。持有期内的行情后来修订了，已解算的结果也跟着重算。
   验收：`tests/backend/test_outcomes_committee.py::test_weekend_decision_is_bought_at_the_next_close`、

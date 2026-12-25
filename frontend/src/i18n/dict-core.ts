@@ -107,7 +107,9 @@ export const dictCore: Record<string, string> = {
   '同一相对观点会同时出现在它影响的资产类别下。': 'A relative view appears under every class it affects.',
   '收起资产类别': 'Collapse classes', '展开全部类别': 'Expand all classes',
   '打开技术工作台': 'Open Workbench',
-  '融合输出 · 后验期望收益': 'Fused Output · Posterior Expected Returns',
+  '融合输出 · 后验期望超额收益（相对现金）': 'Fused Output · Posterior Expected Excess Returns (over Cash)',
+  '每一段是这条观点在联合求解里的份额；拿掉它，其他观点会补位，变化不等于这个数。':
+    'Each segment is that view’s share of the joint solution; without it the other views would fill in, so the change would not equal this number.',
   '资产桶': 'Bucket', '先验收益': 'Prior return', '后验收益': 'Posterior', '变化': 'Change',
   '最终权重与归因': 'Final Weights & Attribution',
   '先看中国投资者视角汇总，再下钻到 27 个明细资产。': 'Summary first, then drill into all 27 assets.',

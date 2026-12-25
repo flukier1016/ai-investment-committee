@@ -67,9 +67,9 @@ class View(BaseModel):
     confidence_derivation: str = ""
     view_variance: float
     Omega: float
-    lam: float = Field(alias="lambda", description="应用的观点组合权重 λ（截断后）")
+    lam: float = Field(alias="lambda", description="采纳的观点推力 λ（在方向与上限之内联合求解）")
     lam_raw: float = Field(default=0.0, alias="lambda_raw",
-                           description="He-Litterman 原始 λ（未截断）")
+                           description="He-Litterman 原始 λ（全部观点都不设限时的联合解）")
     derivation: str
 
     model_config = {"populate_by_name": True}
@@ -84,7 +84,7 @@ class GuardrailAction(BaseModel):
 
 class PriorBlock(BaseModel):
     w_strategic: dict[str, float]
-    pi: dict[str, float]
+    pi: dict[str, float] = Field(description="先验隐含的年化超额收益（相对现金）")
     delta: float
     tau: float
 
@@ -102,7 +102,7 @@ class DecisionRecord(BaseModel):
     signals_by_id: dict[str, TracedSignal]
     prior: PriorBlock
     bl_inputs: dict[str, Any]  # {"asset_order": [...], "views": [View...]}
-    posterior_ER: dict[str, float]
+    posterior_ER: dict[str, float] = Field(description="桶级后验年化超额收益（相对现金）")
     target_weights: dict[str, float]  # 27 明细资产
     bucket_weights: dict[str, float]  # 7 桶
     bucket_stances: dict[str, str] = Field(

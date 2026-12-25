@@ -523,7 +523,7 @@ export default function TracePage() {
             </div>
 
             <div>
-              <div className="group-title">{t('融合输出 · 后验期望收益')}</div>
+              <div className="group-title">{t('融合输出 · 后验期望超额收益（相对现金）')}</div>
               <table>
                 <thead><tr><th>{t('资产桶')}</th><th className="num">{t('先验收益')}</th><th className="num">{t('后验收益')}</th><th className="num">{t('变化')}</th></tr></thead>
                 <tbody>
@@ -614,6 +614,7 @@ export default function TracePage() {
             </div>
 
             <div className="group-title">{t('观点贡献归因 · 按汇总桶展开')}</div>
+            <p className="small">{t('每一段是这条观点在联合求解里的份额；拿掉它，其他观点会补位，变化不等于这个数。')}</p>
             {(() => {
               // V3 §5.5：归因默认只展开影响最大的一个桶
               const deltas = bundle.display_buckets.map((b) => {

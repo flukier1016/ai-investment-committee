@@ -114,6 +114,99 @@ def test_black_litterman_can_be_replayed_from_the_record_alone(replay, config):
         assert raw == pytest.approx(view.lam_raw, rel=1e-3, abs=5e-6), view.view_id
 
 
+def test_view_sizes_use_the_documented_scales(replay):
+    """把说明书里的数字直接写在这里：读代码里的同一个常量，常量改错了测试也跟着错。"""
+    record, *_ = replay
+    signals = {s.method: s for s in record.signals_by_id.values()}
+    momentum = {b: float(score) for b, score in re.findall(r"(\w+): score=([+-][\d.]+)", signals["tsmom"].derivation)}
+    clock_scale = {"cn_equity": 0.027, "cn_bond": 0.0136, "foreign_bond": 0.0136, "commodity": 0.0214}
+    favoured = {"复苏": {"cn_equity": 1, "commodity": 1, "cn_bond": -1},
+                "过热": {"commodity": 1, "cn_bond": -1, "foreign_bond": -1},
+                "滞胀": {"commodity": 1, "cn_equity": -1, "cn_bond": -1},
+                "衰退": {"cn_bond": 1, "foreign_bond": 1, "cn_equity": -1, "commodity": -1}}
+    clock = signals["clock"].values
+    spoken = set()
+    for view in record.bl_inputs["views"]:
+        method, bucket = re.fullmatch(r"view_(tsmom|clock|erp)_(\w+)", view["view_id"]).groups()
+        if method == "tsmom":
+            expected = min(max(momentum[bucket], -2), 2) * 0.005
+            tolerance = 0.005 * 0.006  # 推导里的动量均值只写两位小数
+        elif method == "clock":
+            spoken.add(bucket)
+            expected = favoured[clock["regime"]][bucket] * (clock["probability"] - 0.25) / 0.75 * clock_scale[bucket]
+            tolerance = 0.027 / 0.75 * 6e-5
+        else:
+            expected = abs(signals["erp"].values["percentile"] - 0.5) * 2 * 0.0143
+            tolerance = 2 * 0.0143 * 6e-4
+        assert view["tilt_raw"] == pytest.approx(expected, abs=tolerance + 1e-6), view["view_id"]
+        assert view["tilt"] == pytest.approx(min(max(expected, -0.012), 0.012), abs=tolerance + 1e-6)
+        assert 0.05 <= view["confidence"] <= 0.95
+    assert spoken == set(favoured[clock["regime"]]), "时钟只对这个象限受益和承压的类别发言"
+
+
+def test_clock_and_erp_views_hold_the_prior_mix_inside_each_bucket(replay):
+    record, *_ = replay
+    prior = record.prior.w_strategic
+    checked = 0
+    for view in record.bl_inputs["views"]:
+        if view["view_id"].startswith("view_tsmom_"):
+            continue
+        for bucket in {universe.bucket_of()[a] for a in view["P"]}:
+            members = universe.assets_in_bucket(bucket)
+            total = sum(prior[a] for a in members)
+            legs = {a: abs(view["P"][a]) for a in members}
+            assert legs == pytest.approx({a: prior[a] / total for a in members}, abs=2e-4), view["view_id"]
+            checked += len(set(legs.values())) > 1
+    assert checked, "对照：桶内份额并非等权"
+
+
+def test_a_bucket_capped_at_zero_still_has_a_defined_mix(config):
+    """上限把中国股票压到零之后，底仓里只剩 1e-12 的求解噪声：观点腿要用投影前的逆波动率份额。"""
+    members = universe.assets_in_bucket("cn_equity")
+    record = run_decision("recovery_2026", "2026-07-09", AllocationConfig(risk_caps_wan=dict.fromkeys(members, 0)))
+    [view] = [v for v in record.bl_inputs["views"] if v["view_id"] == "view_clock_cn_equity"]
+    order = record.bl_inputs["asset_order"]
+    sigma = shrunk_covariance(load_slice("2026-07-09").prices, order, config.cov_window_days, config.shrinkage)
+    inverse = {a: 1 / math.sqrt(sigma[order.index(a), order.index(a)]) for a in members}
+    assert view["P"] == pytest.approx({a: v / sum(inverse.values()) for a, v in inverse.items()}, abs=1e-4)
+
+
+def test_every_attribution_segment_is_that_views_own_push(replay):
+    """只查合计闭合，段与段互换也看不出来：逐条按 λ·(P − ΣP·底仓) 重算。"""
+    record, order, sigma = replay
+    prior = universe.aggregate_to_buckets(record.prior.w_strategic)
+    pushed = dict.fromkeys(prior, 0.0)
+    for view in record.bl_inputs["views"]:
+        legs = universe.aggregate_to_buckets({a: view["P"].get(a, 0.0) for a in order})
+        for bucket, base in prior.items():
+            expected = view["lambda"] * (legs[bucket] - sum(view["P"].values()) * base)
+            pushed[bucket] += expected
+            booked = record.attribution[bucket].get(view["view_id"], 0.0)
+            assert booked == pytest.approx(expected, abs=2e-5), (view["view_id"], bucket)
+    for bucket, base in prior.items():
+        guardrail = record.bucket_weights[bucket] - base - pushed[bucket]
+        assert record.attribution[bucket].get("guardrail", 0.0) == pytest.approx(guardrail, abs=4e-5)
+
+
+def test_posterior_and_volatility_are_rebuilt_from_the_stored_figures(replay):
+    record, order, sigma = replay
+    prior = np.array([record.prior.w_strategic[a] for a in order])
+    pushes = sum(view["lambda"] * _exposure(view, order) for view in record.bl_inputs["views"])
+    posterior = record.prior.delta * sigma @ (prior + pushes)
+    for bucket, stored in record.posterior_ER.items():
+        inside = [i for i, a in enumerate(order) if universe.bucket_of()[a] == bucket]
+        assert stored == pytest.approx(np.average(posterior[inside], weights=prior[inside]), abs=1.5e-5), bucket
+    target = np.array([record.target_weights[a] for a in order])
+    assert record.checks["portfolio_vol"] == pytest.approx(math.sqrt(target @ sigma @ target), abs=1.5e-5)
+
+
+@pytest.mark.parametrize("tau", [1e-5, 0.01, 0.5])
+def test_tau_cancels_out_of_the_weights(tau, record):
+    """Ω 与 τ 同比例，τ 在 λ 里约掉：调它不该改变任何权重，再小也一样。"""
+    changed = run_decision(record.scenario_id, record.asof, AllocationConfig(tau=tau))
+    assert changed.target_weights == pytest.approx(record.target_weights, abs=2e-5)
+
+
 def test_more_confidence_moves_the_final_weights_the_views_way(replay, config):
     """只调高一条观点的置信度，它看好（看空）的资产在风控之后的合计仓位不能减少（增加）。
     先解再截断的旧做法在滞胀情景里相反：越看空中国股票，仓位越高，从 0 加到 4.4%。"""

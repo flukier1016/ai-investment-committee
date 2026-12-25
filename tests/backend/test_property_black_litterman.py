@@ -65,6 +65,14 @@ def test_matches_two_asset_example_worked_by_hand():
     np.testing.assert_allclose(result.w_uncon, [0.59, 0.41], atol=1e-14)
 
 
+def test_a_nearly_certain_view_is_taken_at_its_word():
+    """上例把 Ω 降到 1e-6：τPΣPᵀ=0.0025，后验利差离观点只剩 2.25%×1e-6/0.002501。"""
+    order, sigma, w = ["one", "two"], np.diag([0.04, 0.01]), np.array([0.5, 0.5])
+    result = run_bl(w, sigma, [_view("spread", {"one": 1.0, "two": -1.0}, 0.06, 1e-6)],
+                    order, DELTA, TAU, max_view_tilt=1.0)
+    assert result.mu_bl[0] - result.mu_bl[1] == pytest.approx(0.06 - 0.0225 * 1e-6 / 0.002501, abs=1e-12)
+
+
 @pytest.mark.parametrize("seed", range(20))
 def test_matches_information_form_and_reverse_optimization(seed):
     order, sigma, w, views, pick, q, omega = _random_case(seed)

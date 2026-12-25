@@ -4,8 +4,8 @@
       s.t. 长期约束集（long-only、单资产上限、桶/大类上限、债券底仓、
            现金下限、波动预算、权重闭合）。
 无约束目标本身可行时解就是它本身（风控段为 0），
-被裁剪时给出离它最近（上述度量）的合规组合——
-「风控只裁剪、不重定向」，裁剪量单独入账，归因仍闭合。
+越界时给出离它最近（上述度量）的合规组合。被裁掉的权重按协方差挪给别的资产，
+有时会让某一类的超低配变号；全部挪动单独记入风控段，归因仍闭合。
 落库前的 6 位舍入也在约束内完成（round_within_constraints）。
 """
 
@@ -27,6 +27,7 @@ OBJECTIVE_SCALE = 1e6
 # 波动预算绑得很紧时，上面的写法会让求解器数值失败；换成等价的范数约束再解一次
 FALLBACK_SCALE = 1e4
 WEIGHT_UNITS = 1_000_000     # 落库精度：1 个单位 = 1e-6 权重
+MAX_ROUNDING_UNITS = 100     # 舍入最多挪动 1 个基点；27 个资产的残差合计也不到 14 个单位
 
 
 class InfeasibleConstraintsError(ValueError):
@@ -156,6 +157,7 @@ def round_within_constraints(weights: np.ndarray, asset_order: list[str],
 
     全程用整数单位运算。先四舍五入，再修复被舍入推过界的分组，最后把合计残差
     交给仍有余量的最大权重资产（通常是现金）；没有合法去处时响亮失败，不硬塞。
+    这里只修舍入误差：挪动超过 1 个基点说明投影结果本身越界，报错而不是悄悄改成合规。
     """
     exact = np.asarray(weights, dtype=float) * WEIGHT_UNITS
     if not np.isfinite(exact).all():
@@ -203,6 +205,11 @@ def round_within_constraints(weights: np.ndarray, asset_order: list[str],
         residual -= step
     if residual != 0:
         raise InfeasibleConstraintsError("6 位舍入后找不到同时满足全部上下限且合计为 1 的权重")
+    moved = np.abs(units - exact)
+    if moved.max() > MAX_ROUNDING_UNITS:
+        worst = int(moved.argmax())
+        raise ValueError(f"待舍入的权重本身越界：{asset_order[worst]} 要挪动 "
+                         f"{moved[worst] / WEIGHT_UNITS:.2%} 才合规")
     return {a: int(u) / WEIGHT_UNITS for a, u in zip(asset_order, units)}
 
 

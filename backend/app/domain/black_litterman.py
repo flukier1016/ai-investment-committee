@@ -87,7 +87,7 @@ def run_bl(w_prior: np.ndarray, sigma: np.ndarray, views: list[View],
         for a, w in v.P.items():
             P[r, idx[a]] = w
         Q[r] = v.Q
-        omega_diag[r] = max(v.Omega, 1e-10)
+        omega_diag[r] = v.Omega
     A = P @ (tau * sigma) @ P.T + np.diag(omega_diag)
     x = np.linalg.solve(A, Q - P @ pi)
     mu_bl = pi + tau * sigma @ P.T @ x

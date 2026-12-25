@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 
+import cvxpy as cp
 import numpy as np
 import pytest
 
@@ -173,7 +174,7 @@ def test_rounding_residual_never_pushes_a_full_group_over_its_limit():
 
 def test_rounding_residual_skips_assets_that_are_already_full():
     """最大的几个资产都顶在 10% 上限：残差必须给仍有余量的资产。"""
-    config = AllocationConfig()
+    config = AllocationConfig(cash_floor=0.0)
     weights = np.zeros(len(ORDER))
     full = [ORDER.index(a) for a in ("cgb10y_fut", "cgb_1_3", "aaa_cp_3y", "gold", "usdcny",
                                      "eurusd", "usdjpy", "gbpusd")]
@@ -225,6 +226,81 @@ def test_projection_leaves_feasible_portfolios_untouched_and_is_idempotent(
     assert once.max() <= config.single_asset_cap + 1e-6 or ORDER[int(once.argmax())] == "cash"
     assert float(np.sqrt(once @ sigma @ once)) <= config.target_vol + 1e-6
     np.testing.assert_allclose(project(once, sigma, ORDER, config), once, atol=1e-6)
+
+
+def _overweight(**weights) -> np.ndarray:
+    target = np.zeros(len(ORDER))
+    for asset, weight in weights.items():
+        target[ORDER.index(asset)] = weight
+    return target
+
+
+def test_group_limits_are_enforced_by_the_projection_not_by_rounding(sigma):
+    """原先少写一条分组上限也能过：舍入会悄悄把越界的几个百分点改回来，却不是最近的合规组合。"""
+    config = AllocationConfig(cn_equity_cap=0.02, equity_class_cap=0.07, bond_floor=0.45)
+    greedy = _overweight(csi300=0.1, csi500=0.1, spy=0.1, qqq=0.1, gold=0.1, wti=0.1, cash=0.4)
+    held = dict(zip(ORDER, project(greedy, sigma, ORDER, config), strict=True))
+    buckets = universe.aggregate_to_buckets(held)
+    classes = universe.aggregate_to_classes(buckets)
+    assert buckets["cn_equity"] == pytest.approx(0.02, abs=1e-6)
+    assert classes["equity"] == pytest.approx(0.07, abs=1e-6)
+    assert classes["bond"] == pytest.approx(0.45, abs=1e-6)
+    # 换成越界的权重再舍入：必须报错，不能替投影遮掩
+    with pytest.raises(ValueError, match="本身越界"):
+        round_within_constraints(greedy, ORDER, config)
+
+
+def test_a_risk_cap_can_only_tighten_the_asset_cap():
+    """本金 5000 万：黄金敞口上限 100 万是 2%；沪铜 4000 万是 80%，仍受单资产 10% 约束。"""
+    caps = dict(zip(ORDER, asset_caps(ORDER, AllocationConfig(
+        risk_caps_wan={"gold": 100, "copper": 4000})), strict=True))
+    assert caps["gold"] == pytest.approx(0.02)
+    assert caps["copper"] == caps["silver"] == 0.10
+
+
+def test_volatility_rule_reports_what_the_views_asked_for(config, sigma, record):
+    """投影之后当然合规：规则是否触发要看投影之前。"""
+    wanted = np.array([record.target_weights[a] for a in ORDER])
+    asked = math.sqrt(wanted @ sigma @ wanted)
+    for budget, triggered in ((asked * 1.05, False), (asked * 0.8, True)):
+        final, actions = apply_guardrails(wanted, sigma, ORDER, config.model_copy(update={"target_vol": budget}))
+        [rule] = [a for a in actions if a.rule.startswith("vol_budget_")]
+        assert rule.triggered is triggered
+        assert (f"裁剪前 {asked:.2%}" in rule.detail) is triggered
+        assert math.sqrt(final @ sigma @ final) <= budget * (1 + 1e-5)
+
+
+def test_fallback_solve_gives_the_same_answer(config, sigma, record, monkeypatch):
+    """第一种写法数值失败时换第二种：两种写法必须是同一个问题。"""
+    wanted = np.array([record.target_weights[a] for a in ORDER])
+    tight = config.model_copy(update={"target_vol": 0.8 * math.sqrt(wanted @ sigma @ wanted)})
+    usual = project(wanted, sigma, ORDER, tight)
+    solve, attempts = cp.Problem.solve, []
+
+    def first_attempt_fails(self, *args, **kwargs):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise cp.SolverError("数值失败")
+        return solve(self, *args, **kwargs)
+    monkeypatch.setattr(cp.Problem, "solve", first_attempt_fails)
+    np.testing.assert_allclose(project(wanted, sigma, ORDER, tight), usual, atol=2e-5)
+    assert len(attempts) == 2
+
+
+def test_distance_counts_correlations_and_a_small_ridge(config, sigma):
+    """度量是 Σ + 0.002·I。用完整协方差核对最优性条件：没有碰到界限的资产，
+    M(w − 目标) 必须是同一个数；碰到上限的更小，压在零上的更大。"""
+    config = config.model_copy(update={"bond_floor": 0.0, "cash_floor": 0.0})  # 只留单资产上限和合计为 1
+    target = _overweight(gold=0.2, silver=0.2, wti=0.1, cgb10y_fut=0.1, cgb_1_3=0.1, spy=0.05, cash=0.25)
+    w = project(target, sigma, ORDER, config, vol_cap=False)
+    pull = (sigma + 0.002 * np.eye(len(ORDER))) @ (w - target)
+    caps = asset_caps(ORDER, config)
+    free = (w > 1e-5) & (w < caps - 1e-5)
+    assert free.sum() >= 5
+    level = pull[free].mean()
+    np.testing.assert_allclose(pull[free], level, atol=2e-7)
+    assert (pull[w >= caps - 1e-5] <= level + 2e-7).all() and (w >= caps - 1e-5).any()
+    assert (pull[w <= 1e-5] >= level - 2e-7).all() and (w <= 1e-5).any()
 
 
 def test_projection_is_the_nearest_portfolio_not_just_a_compliant_one(config, sigma):

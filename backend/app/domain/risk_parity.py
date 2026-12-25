@@ -100,12 +100,13 @@ def strategic_weights(sigma: np.ndarray, asset_order: list[str],
     adopted = project(raw, sigma, asset_order, config, vol_cap=False)
     weights = {a: float(w) for a, w in zip(asset_order, adopted)}
 
-    # 桶内份额（观点 P 腿使用与底仓一致的份额）
+    # 桶内份额（观点 P 腿使用与底仓一致的份额）。桶被上限压到零时用投影前的份额：
+    # 剩下的 1e-12 是求解噪声，拿它归一会得到随机的腿
     intra: dict[str, dict[str, float]] = {}
-    for b in buckets:
+    for j, b in enumerate(buckets):
         members = universe.assets_in_bucket(b)
         total = sum(weights[a] for a in members)
-        intra[b] = {a: round(weights[a] / total if total > 1e-12 else 1.0 / len(members), 4)
+        intra[b] = {a: round(weights[a] / total if total > 1e-6 else shares[index[a], j], 4)
                     for a in members}
 
     def by_bucket(w: np.ndarray) -> dict[str, float]:

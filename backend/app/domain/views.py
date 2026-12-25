@@ -27,6 +27,7 @@ CLOCK_Q_SCALE = {"cn_equity": 0.027, "foreign_equity": 0.020, "cn_bond": 0.0136,
 ERP_Q_SCALE = 0.0143
 Q_CAP = 0.012
 CONFIDENCE_BOUNDS = (0.05, 0.95)
+MIN_VARIANCE = 1e-16
 
 
 def _significant(value: float, digits: int = 6) -> float:
@@ -48,8 +49,9 @@ def _omega(P: dict[str, float], sigma: np.ndarray, asset_index: dict[str, int],
     for a, w in P.items():
         p[asset_index[a]] = w
     pvar = float(p @ sigma @ p)
-    view_variance = _significant(max(3 * tau * pvar, 1e-8))
-    omega = _significant(max((1 - confidence) / confidence * view_variance, 1e-8))
+    # 下限只防零方差。Ω 与 τ 同比例，所以 τ 在 λ 里约掉；下限太高会让很小的 τ 改变权重
+    view_variance = _significant(max(3 * tau * pvar, MIN_VARIANCE))
+    omega = _significant(max((1 - confidence) / confidence * view_variance, MIN_VARIANCE))
     return view_variance, omega
 
 
