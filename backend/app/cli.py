@@ -331,6 +331,7 @@ def _print_views(console: Console, record: DecisionRecord, views: list[View]) ->
             ("source_signal_ids", "、".join(view.source_signal_ids) or "—"),
             ("P 推导", view.P_derivation),
             ("Q 推导", view.Q_derivation),
+            ("置信度推导", view.confidence_derivation or "—"),
             ("融合推导", view.derivation),
         )
         for index, (field, value) in enumerate(rows):

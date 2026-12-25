@@ -254,6 +254,8 @@ def write_decision_report(record: DecisionRecord) -> str:
             f"- 来源方法：{_source_methods(record, view)}",
             f"- P 推导：{_cell(view.P_derivation)}",
             f"- Q 推导：{_cell(view.Q_derivation)}",
+            *([f"- 置信度推导：{_cell(view.confidence_derivation)}"]
+              if view.confidence_derivation else []),
             f"- 融合说明：{_cell(view.derivation)}",
             "",
             "| 参数 | 落库值 | 展示值 |",

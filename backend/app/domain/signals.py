@@ -124,12 +124,14 @@ def tsmom_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedS
         asof=slice_.asof.isoformat(),
         values=directions, strength=strength,
         confidence=round(conf, 2), horizon_days=60,
-        rationale="对 26 个风险资产计算 12-1 动量并除以 60 日波动率，按桶聚合方向；"
+        rationale="对 26 个风险资产计算 12-1 动量（形成期 252 日、跳过最近 21 日）"
+                  "并除以 60 日波动率，按桶聚合方向；"
                   f"|标准化分数|≥{threshold} 才发言，现金无趋势弃权。",
         abstain=["cash"] + [b for b, d in directions.items() if d == 0],
         agent_id="tsmom_expert", agent_version=AGENT_VERSION,
         code_version=code_version(),
-        params={"lookback_months": 12, "skip_months": 1, "vol_window_days": vol_win,
+        params={"lookback_months": 12, "skip_months": 1, "lookback_days": lookback,
+                "skip_days": skip, "vol_window_days": vol_win,
                 "bucket_threshold": threshold},
         inputs=[slice_.input_meta("px:all_27_assets_total_return")],
         derivation="; ".join(f"{b}: score={s:+.2f}→{directions[b]:+d}"
@@ -196,7 +198,7 @@ def clock_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedS
 
 
 def erp_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedSignal, dict]:
-    """沪深300 E/P − 10Y 国债收益率的 3 年分位 → 仅中国股债相对观点。"""
+    """沪深300 E/P − 10Y 国债收益率的滚动分位（最多 756 日）→ 仅中国股债相对观点。"""
     erp = slice_.erp
     window = 756
     if len(erp) < 60:
@@ -222,13 +224,15 @@ def erp_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedSig
                 "gap": round(current, 4)},
         strength={"cn_equity_vs_cn_bond": round(abs(pct - 0.5) * 2, 3)},
         confidence=conf, horizon_days=120,
-        rationale=f"股债利差 {current:.2%}，处于近三年 {pct:.0%} 分位。{stance}。"
+        rationale=f"股债利差 {current:.2%}，处于近 {len(gap)} 个交易日的 {pct:.0%} 分位"
+                  f"{'（可见历史不足三年）' if len(gap) < window else ''}。{stance}。"
                   "仅对中国股债发言，商品/外汇/海外资产/现金显式弃权。",
         abstain=["foreign_equity", "foreign_bond", "commodity", "fx", "cash"],
         agent_id="erp_expert", agent_version=AGENT_VERSION,
         code_version=code_version(),
         params={"equity_yield": "CSI300_E/P", "bond_yield": "CGB10Y",
-                "percentile_window_days": window, "upper": upper, "lower": lower},
+                "percentile_window_days": window, "percentile_observations": len(gap),
+                "upper": upper, "lower": lower},
         inputs=[slice_.input_meta("fundamental:CSI300_EP"), slice_.input_meta("yield:CGB10Y")],
         derivation=f"gap={current:.4f}; percentile_3y={pct:.2f}; direction={direction:+d}",
         source_refs=["fundamental:CSI300_EP", "yield:CGB10Y"],

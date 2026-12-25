@@ -3,9 +3,11 @@
 纪律（V3 第三节）：
 - P 腿内权重来自确定性规则（TSMOM 用动量分数截面归一，
   Clock/ERP 用 Risk Parity 桶内战略权重），多头腿归一为 +1、空头腿为 -1；
-- Q 由信号分数 × 校准尺度得到，每条观点写明数值代入（Q_derivation）；
+- Q 由信号分数 × 校准尺度得到，单条信号倾斜截断在 ±Q_CAP，每条观点写明
+  数值代入和是否截断（Q_derivation、tilt、tilt_raw）；
 - Ω 的确定性映射：view_variance = 3τ·PΣPᵀ，Ω = (1-c)/c · view_variance，
-  绝不让 LLM 直接编 Ω 数字。
+  绝不让 LLM 直接编 Ω 数字。Ω 只由落库精度的 c 和 view_variance 算出，
+  拿记录里的数字就能复算。
 """
 
 from __future__ import annotations
@@ -23,6 +25,13 @@ CLOCK_Q_SCALE = {"cn_equity": 0.027, "foreign_equity": 0.020, "cn_bond": 0.0136,
                  "foreign_bond": 0.0136, "commodity": 0.0214, "cash": 0.005}
 ERP_Q_SCALE = 0.0143
 Q_CAP = 0.012
+CONFIDENCE_BOUNDS = (0.05, 0.95)
+
+
+def _significant(value: float, digits: int = 6) -> float:
+    """按有效位数落库：国债观点的 Ω 只有 1e-6 量级，固定小数位会丢掉有效数字。"""
+    return float(f"{value:.{digits}g}")
+
 
 def _leg(entries: dict[str, float], sign: int = 1) -> dict[str, float]:
     total = sum(abs(v) for v in entries.values())
@@ -38,9 +47,8 @@ def _omega(P: dict[str, float], sigma: np.ndarray, asset_index: dict[str, int],
     for a, w in P.items():
         p[asset_index[a]] = w
     pvar = float(p @ sigma @ p)
-    view_variance = max(3 * tau * pvar, 1e-8)
-    c = min(max(confidence, 0.05), 0.95)
-    omega = max((1 - c) / c * view_variance, 1e-8)
+    view_variance = _significant(max(3 * tau * pvar, 1e-8))
+    omega = _significant(max((1 - confidence) / confidence * view_variance, 1e-8))
     return view_variance, omega
 
 
@@ -69,19 +77,28 @@ def build_views(signals: dict[str, TracedSignal], tsmom_detail: dict,
         return float(sum(w * pi_vec[asset_index[a]] for a, w in P.items()))
 
     def add(view_id: str, label: str, sources: list[str], P: dict[str, float],
-            p_deriv: str, tilt: float, tilt_deriv: str, conf: float, deriv: str) -> None:
-        tilt = float(np.clip(tilt, -Q_CAP, Q_CAP))
+            p_deriv: str, raw_tilt: float, tilt_deriv: str, conf: float, conf_deriv: str,
+            deriv: str) -> None:
+        raw_tilt = round(raw_tilt, 6)  # 先落到落库精度再用：文字、字段、计算是同一个数
+        tilt = float(np.clip(raw_tilt, -Q_CAP, Q_CAP))
+        capped = f"，超出单条信号倾斜上限 ±{Q_CAP:.1%}，截断为 {tilt:+.3%}" \
+            if tilt != raw_tilt else ""
         anchor = p_dot_pi(P)
         q = anchor + tilt
-        vv, om = _omega(P, sigma, asset_index, conf, config.tau)
+        low, high = CONFIDENCE_BOUNDS
+        used_conf = round(min(max(conf, low), high), 4)
+        if used_conf != round(conf, 4):
+            conf_deriv += f"，限制在 [{low:.0%}, {high:.0%}] 内取 {used_conf:.2%}"
+        vv, om = _omega(P, sigma, asset_index, used_conf, config.tau)
         views.append(View(
             view_id=view_id, label=label, source_signal_ids=sources,
             P={k: round(v, 4) for k, v in P.items()}, P_derivation=p_deriv,
             Q=round(q, 5),
-            Q_derivation=f"先验隐含收益 P·π = {anchor:+.3%}，信号倾斜 {tilt:+.3%}（{tilt_deriv}），"
-                         f"Q = {q:+.3%}。",
-            confidence=round(conf, 2),
-            view_variance=round(vv, 8), Omega=round(om, 8),
+            Q_derivation=f"先验隐含收益 P·π = {anchor:+.3%}；信号倾斜 = {tilt_deriv} = "
+                         f"{raw_tilt:+.3%}{capped}；Q = {q:+.3%}。",
+            tilt=tilt, tilt_raw=raw_tilt,
+            confidence=used_conf, confidence_derivation=conf_deriv,
+            view_variance=vv, Omega=om,
             **{"lambda": 0.0}, derivation=deriv,
         ))
 
@@ -103,8 +120,9 @@ def build_views(signals: dict[str, TracedSignal], tsmom_detail: dict,
                 f"view_tsmom_{b}", f"{zh}趋势{trend}", [ts.signal_id], P,
                 f"{zh}桶内资产按 |12-1 动量/60日波动率| 截面归一为 {_fmt_leg(P)}。",
                 q,
-                f"桶内标准化动量均值 {mean_score:+.2f}（截断±2）× 收益尺度 {TSMOM_Q_SCALE:.2%}",
+                f"桶内标准化动量均值 {mean_score:+.3f}（截断 ±2）× 收益尺度 {TSMOM_Q_SCALE:.2%}",
                 conf,
+                f"min(75%, 50% + 10% × |动量均值 {mean_score:+.3f}|) = {conf:.2%}",
                 f"{zh} 12-1 动量{trend} → {'超配' if direction > 0 else '低配'}",
             )
 
@@ -129,9 +147,9 @@ def build_views(signals: dict[str, TracedSignal], tsmom_detail: dict,
                 f"view_clock_{b}", f"{zh}{regime_zh}{action}", [ck.signal_id], P,
                 f"{zh}桶按 Risk Parity 桶内战略权重映射为 {_fmt_leg(P)}，归一为观点腿；倾斜符号表达方向。",
                 q,
-                f"({regime_zh}概率 {prob:.0%} − 均匀先验 25%) ÷ 75% = 强度 {strength:.2f}，"
-                f"× {scale:.2%} × 方向 {tilt:+d}",
-                prob,
+                f"({regime_zh}概率 {prob:.2%} − 均匀先验 25%) ÷ 75%（强度 {strength:.3f}）"
+                f"× 收益尺度 {scale:.2%} × 方向 {tilt:+d}",
+                prob, f"取{regime_zh}象限概率 {prob:.2%}",
                 f"{regime_zh}象限概率 {prob:.0%} → {zh}{'超配' if tilt > 0 else '低配'}",
             )
 
@@ -153,8 +171,9 @@ def build_views(signals: dict[str, TracedSignal], tsmom_detail: dict,
             f"相对观点两腿：{zh_l}多头按桶内战略权重 {_fmt_leg(P_long)}，"
             f"{zh_s}空头 {_fmt_leg(P_short)}；两腿分别归一。",
             q,
-            f"(股债利差分位 {pct:.0%} − 中性 50%) × 2 × {ERP_Q_SCALE:.2%}",
-            ep.confidence,
+            f"|股债利差分位 {pct:.0%} − 中性 50%| × 2 × 收益尺度 {ERP_Q_SCALE:.2%}"
+            "（方向由 P 的多空腿表达）",
+            ep.confidence, f"沿用信号置信度 {ep.confidence:.2%}",
             f"股债利差处于 {pct:.0%} 分位 → {zh_l}相对{zh_s}超配",
         )
 

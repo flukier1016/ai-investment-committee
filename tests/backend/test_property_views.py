@@ -1,0 +1,172 @@
+"""观点与信号的可复算防线：页面上写的算式，代进去必须等于落库的数字。
+
+旧实现有三处断点：倾斜在 ±1.2% 截断却不说明；置信度只落两位小数，用它代回
+Ω 的公式最多差 6%；ERP 文字里的符号与实际倾斜相反。这里只用落库字段复算。
+"""
+
+from __future__ import annotations
+
+import math
+import re
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from app.domain import universe
+from app.domain.black_litterman import run_bl
+from app.domain.covariance import shrunk_covariance
+from app.domain.market_data import MarketSlice, load_slice
+from app.domain.pipeline import run_decision
+from app.domain.signals import clock_signal, erp_signal, tsmom_signal
+from app.domain.views import CONFIDENCE_BOUNDS, Q_CAP
+from app.schemas.config import AllocationConfig
+from app.schemas.decision import View
+
+SCENARIOS = {"recovery_2026": "2026-07-09", "overheat_2025": "2025-06-30",
+             "stagflation_2022": "2022-10-14", "recession_2024": "2024-02-29"}
+
+
+@pytest.fixture(scope="module", params=SCENARIOS)
+def replay(request, config):
+    """一份落库记录，加上它引用的行情切片算出的协方差。"""
+    record = run_decision(request.param, SCENARIOS[request.param], config)
+    order = record.bl_inputs["asset_order"]
+    sigma = shrunk_covariance(load_slice(record.asof[:10]).prices, order,
+                              config.cov_window_days, config.shrinkage)
+    return record, order, sigma
+
+
+def _exposure(view: dict, order: list[str]) -> np.ndarray:
+    return np.array([view["P"].get(a, 0.0) for a in order])
+
+
+def test_q_equals_prior_anchor_plus_capped_tilt(replay):
+    record, order, _ = replay
+    pi = np.array([record.prior.pi[a] for a in order])
+    for view in record.bl_inputs["views"]:
+        assert view["tilt"] == pytest.approx(np.clip(view["tilt_raw"], -Q_CAP, Q_CAP), abs=1e-6)
+        anchor = float(_exposure(view, order) @ pi)
+        assert view["Q"] == pytest.approx(anchor + view["tilt"], abs=1.5e-5), view["view_id"]
+
+
+def test_q_text_states_the_raw_tilt_and_whether_it_was_capped(replay):
+    record, *_ = replay
+    for view in record.bl_inputs["views"]:
+        text = view["Q_derivation"]
+        assert f"= {view['tilt_raw']:+.3%}" in text
+        assert ("截断为" in text) is (view["tilt"] != view["tilt_raw"]), text
+        # 文字里的乘式代进去，等于截断前倾斜（分位、概率、动量均按显示精度，容差取 2%）
+        formula = text.split("信号倾斜 = ")[1].split(f" = {view['tilt_raw']:+.3%}")[0]
+        assert _evaluate(formula) == pytest.approx(view["tilt_raw"], rel=0.02, abs=2e-5), text
+
+
+def _evaluate(formula: str) -> float:
+    """按三种观点的固定写法，把说明文字里的数字代成乘式。"""
+    numbers = [float(n) for n in re.findall(r"[+-]?\d+(?:\.\d+)?", formula)]
+    if "动量" in formula:                       # 均值（截断 ±2）× 尺度%
+        score, limit, scale = numbers
+        return min(max(score, -limit), limit) * scale / 100
+    if "强度" in formula:                       # 强度 × 尺度% × 方向
+        strength = float(re.search(r"强度 (\d+\.\d+)", formula)[1])
+        scale = float(re.search(r"收益尺度 (\d+\.\d+)%", formula)[1])
+        return strength * scale / 100 * int(re.search(r"方向 ([+-]\d)", formula)[1])
+    percentile, middle, double, scale = numbers  # |分位% − 50%| × 2 × 尺度%
+    return abs(percentile - middle) / 100 * double * scale / 100
+
+
+def test_omega_can_be_recomputed_from_persisted_confidence_and_variance(replay, config):
+    record, order, sigma = replay
+    for view in record.bl_inputs["views"]:
+        c, p = view["confidence"], _exposure(view, order)
+        assert CONFIDENCE_BOUNDS[0] <= c <= CONFIDENCE_BOUNDS[1]
+        # 两个数都按 6 位有效数字落库
+        assert view["Omega"] == pytest.approx((1 - c) / c * view["view_variance"], rel=1.1e-5)
+        # P 落库 4 位小数，方差随之有约 1e-3 的相对误差
+        assert view["view_variance"] == pytest.approx(3 * config.tau * p @ sigma @ p, rel=5e-3)
+        assert f"{c:.2%}" in view["confidence_derivation"]
+
+
+def test_black_litterman_can_be_replayed_from_the_record_alone(replay, config):
+    record, order, sigma = replay
+    views = [View.model_validate(v) for v in record.bl_inputs["views"]]
+    prior = np.array([record.prior.w_strategic[a] for a in order])
+    result = run_bl(prior, sigma, views, order, record.prior.delta, record.prior.tau,
+                    config.max_view_tilt)
+    np.testing.assert_allclose(result.pi, [record.prior.pi[a] for a in order], atol=2e-6)
+    for view, lam, raw in zip(views, result.lambdas, result.lambdas_raw, strict=True):
+        assert lam == pytest.approx(view.lam, abs=5e-6), view.view_id
+        assert raw == pytest.approx(view.lam_raw, rel=1e-3, abs=5e-6), view.view_id
+
+
+# ---- 信号公式：用自造行情手算 ----
+
+def _slice(prices: pd.DataFrame, **frames) -> MarketSlice:
+    empty = pd.DataFrame()
+    return MarketSlice(asof=prices.index[-1], prices=prices,
+                       macro=frames.get("macro", empty), erp=frames.get("erp", empty),
+                       fingerprint="0" * 64)
+
+
+def _prices(drift: float, days: int = 400) -> pd.DataFrame:
+    """每日漂移固定、叠加 ±0.5% 交替波动的 27 条行情。"""
+    index = pd.bdate_range("2025-01-01", periods=days)
+    wiggle = np.where(np.arange(days) % 2, 0.005, 0.0)
+    path = np.exp(drift * np.arange(days) + wiggle)
+    return pd.DataFrame({a: path for a in universe.asset_ids()}, index=index)
+
+
+def test_momentum_matches_its_definition_and_skips_the_last_month(config):
+    prices = _prices(0.001)
+    scores = tsmom_signal(_slice(prices), config)[1]["asset_scores"]
+    path = prices["gold"].to_numpy()
+    momentum = path[-22] / path[-274] - 1
+    volatility = np.diff(np.log(path))[-60:].std(ddof=1) * math.sqrt(252)
+    assert scores["gold"] == pytest.approx(momentum / volatility, rel=1e-12)
+    # 价格换单位不改变分数；最近 21 日暴涨只影响波动率分母，不影响动量分子
+    rescaled = tsmom_signal(_slice(prices * 100), config)[1]["asset_scores"]
+    assert rescaled["gold"] == pytest.approx(scores["gold"], rel=1e-9)
+    spiked = prices.copy()
+    spiked.iloc[-21:] *= 1.5
+    spiked_vol = np.diff(np.log(spiked["gold"].to_numpy()))[-60:].std(ddof=1) * math.sqrt(252)
+    assert tsmom_signal(_slice(spiked), config)[1]["asset_scores"]["gold"] == pytest.approx(
+        momentum / spiked_vol, rel=1e-12)
+
+
+@pytest.mark.parametrize("drift,direction", [(0.001, 1), (-0.001, -1), (0.0, 0)])
+def test_momentum_direction_follows_the_trend(drift, direction, config):
+    values = tsmom_signal(_slice(_prices(drift)), config)[0].values
+    assert set(values.values()) == {direction}
+
+
+def test_clock_probabilities_are_a_distribution_and_rise_with_growth(config):
+    prices = _prices(0.0)
+
+    def probabilities(pmi: float) -> dict:
+        macro = pd.DataFrame({"month": [f"2026-0{m}" for m in range(1, 7)],
+                              "pmi_cn": [50.0] * 5 + [pmi], "cpi_yoy_cn": [2.5] * 6})
+        return clock_signal(_slice(prices, macro=macro), config)[1]["probs"]
+
+    flat = probabilities(50.0)
+    assert set(flat.values()) == {0.25}, "增长与通胀都在中性点时四象限等概率"
+    growth = [sum(probabilities(p)[r] for r in ("recovery", "overheat"))
+              for p in (48.0, 49.0, 50.0, 51.0, 52.0)]
+    assert growth == sorted(growth) and growth[0] < 0.5 < growth[-1]
+    for pmi in (48.0, 51.0):
+        assert sum(probabilities(pmi).values()) == pytest.approx(1.0, abs=2e-4)
+
+
+@pytest.mark.parametrize("last,direction,percentile", [
+    (0.09, 1, 1.0),       # 股债利差历史最高：股便宜，超配股票
+    (0.01, -1, 1 / 200),  # 历史最低：股贵，低配股票
+])
+def test_erp_direction_and_percentile(last, direction, percentile, config):
+    index = pd.bdate_range("2025-01-01", periods=200)
+    spread = np.linspace(0.03, 0.06, 200)
+    spread[-1] = last
+    erp = pd.DataFrame({"csi300_ep": spread + 0.02, "cgb10y_yield": 0.02}, index=index)
+    signal, detail = erp_signal(_slice(_prices(0.0), erp=erp), config)
+    assert detail["direction"] == direction
+    assert detail["percentile"] == pytest.approx(percentile)
+    assert signal.params["percentile_observations"] == 200
+    assert "近 200 个交易日" in signal.rationale and "不足三年" in signal.rationale

@@ -18,6 +18,17 @@
 
 ## 未发布
 
+- **观点算式可用落库数字复算**：每条观点新增 `tilt`、`tilt_raw` 和置信度推导；Q 的
+  推导写明截断前的倾斜和是否触及 ±1.2% 上限（原先时钟观点的算式代进去是 +2.32%，
+  页面却写 +1.2%；ERP 的算式和倾斜连符号都相反）。置信度按 4 位小数落库，Ω 只由
+  落库的置信度和观点方差算出，代回公式的误差从最多 6.2% 降到 1e-5。ERP 说明如实写
+  可见的交易日数，不足三年时注明；动量说明写清形成期 252 日、跳过最近 21 日。
+  旧记录缺少新字段仍可读取。
+  验收：`tests/backend/test_property_views.py::test_q_text_states_the_raw_tilt_and_whether_it_was_capped`、
+  `tests/backend/test_property_views.py::test_omega_can_be_recomputed_from_persisted_confidence_and_variance`、
+  `tests/backend/test_property_views.py::test_black_litterman_can_be_replayed_from_the_record_alone`、
+  `tests/backend/test_property_views.py::test_momentum_matches_its_definition_and_skips_the_last_month`。
+
 - **风控投影与落库舍入解到位**：投影目标函数的量级只有 1e-9，低于求解器默认容差，
   会提前停在离最优解最多 4.8 个基点的地方，本来合规的组合也会被挪动 2 个基点并记成
   风控动作；放大目标后按 KKT 条件核对，误差在 2e-7 以内。6 位舍入改为在约束内完成：

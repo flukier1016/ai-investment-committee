@@ -931,7 +931,7 @@ function ViewDetails({ view, bundle, methodId, assetById, onOpenTrace }: {
       <Kv k={t('观点收益')} v={fmtBp(view.Q)} />
       <Kv k={t('P 构造')} v={view.P_derivation} />
       <Kv k={t('Q 推导')} v={view.Q_derivation} />
-      <Kv k={t('置信度')} v={fmtPct(view.confidence)} />
+      <Kv k={t('置信度')} v={view.confidence_derivation ? `${fmtPct(view.confidence, 2)} · ${view.confidence_derivation}` : fmtPct(view.confidence, 2)} />
       <Kv k={t('观点方差')} v={view.view_variance.toExponential(4)} />
       <Kv k={t('不确定性')} v={view.Omega.toExponential(4)} />
       <Kv k={t('权重推力')} v={`${fmtPp(view.lambda)}${view.lambda !== view.lambda_raw ? tf(`（原始 ${fmtPp(view.lambda_raw)}，已按构造纪律调整）`, ` (raw ${fmtPp(view.lambda_raw)}, adjusted by discipline)`) : ''}`} />
@@ -1106,7 +1106,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
           const positiveSum = entries.reduce((s, [, v]) => s + Math.max(v, 0), 0)
           const negativeSum = entries.reduce((s, [, v]) => s + Math.abs(Math.min(v, 0)), 0)
           const anchor = anchorOf(view)
-          const tilt = view.Q - anchor
+          const tilt = view.tilt ?? view.Q - anchor
           const capped = view.lambda !== 0 && Math.abs(view.lambda) < Math.abs(view.lambda_raw)
           const rejected = view.lambda === 0 && view.lambda_raw !== 0
           const shownEntries = entries.slice(0, 6)
@@ -1168,10 +1168,11 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
 
               <div className="trace-line"><b>{t('不确定性 Ω')}</b>
                 <span>
-                  {t('置信度')} <b>{fmtPct(view.confidence, 0)}</b>
+                  {t('置信度')} <b>{fmtPct(view.confidence, 2)}</b>
                   <span className="conf-track" style={{ ['--method-color' as string]: METHOD_INFO[methodId].color }}><span style={{ width: `${view.confidence * 100}%` }}></span></span>
                   <br />
-                  <code>Ω = ((1−{view.confidence.toFixed(2)})/{view.confidence.toFixed(2)}) × {view.view_variance.toExponential(4)} = {view.Omega.toExponential(4)}</code>
+                  <code>Ω = ((1−{view.confidence.toFixed(4)})/{view.confidence.toFixed(4)}) × {view.view_variance.toExponential(4)} = {view.Omega.toExponential(4)}</code>
+                  {view.confidence_derivation && <span className="small">{t('置信度')}：{view.confidence_derivation}</span>}
                   <span className="small">{t('置信度越低 → Ω 越大 → 该议案在合议中的话语权越小')}</span>
                 </span>
               </div>

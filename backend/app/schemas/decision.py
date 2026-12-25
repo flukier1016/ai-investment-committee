@@ -56,7 +56,10 @@ class View(BaseModel):
     P_derivation: str
     Q: float
     Q_derivation: str
+    tilt: float | None = Field(default=None, description="信号倾斜（截断后），Q = P·π + tilt")
+    tilt_raw: float | None = Field(default=None, description="截断前的信号倾斜")
     confidence: float
+    confidence_derivation: str = ""
     view_variance: float
     Omega: float
     lam: float = Field(alias="lambda", description="应用的观点组合权重 λ（截断后）")

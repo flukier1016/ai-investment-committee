@@ -64,7 +64,10 @@ export interface BLView {
   P_derivation: string
   Q: number
   Q_derivation: string
+  tilt?: number | null      // 信号倾斜（截断后），Q = P·π + tilt；旧记录没有
+  tilt_raw?: number | null  // 截断前
   confidence: number
+  confidence_derivation?: string
   view_variance: number
   Omega: number
   lambda: number
@@ -85,6 +88,7 @@ export interface DecisionChecks {
   weight_sum_buckets: number
   weight_sum_classes: number
   attribution_closure: boolean
+  attribution_residual_max?: number
   views_have_sources: boolean
   omega_positive: boolean
   p_q_omega_rows: number
