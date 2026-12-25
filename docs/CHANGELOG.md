@@ -82,7 +82,7 @@
   `frontend/e2e/layout-contrast.spec.ts::手机上新增的上限行、展开的交易明细都在屏幕里`。
 
 - **观点的影响算得全、对得上**：溯源页每类资产的“净影响”原先只加直接点到这一类的观点，漏了别的观点
-  按底仓比例筹资带来的挪动，滞胀情景里中国债券显示 -5.0，实际是 -3.4 个百分点；现在算上全部观点，
+  按底仓比例筹资带来的挪动，滞胀情景里中国债券显示 -5.0，实际是 -0.9 个百分点；现在算上全部观点，
   并单列分摊的部分。工作台第四步的合成公式补上同一项，原来照着算权重合计不是 100%。没被采纳的观点
   显示中性色的 0.0，不再是代表加仓的红色 +0.0。
   验收：`frontend/e2e/app.spec.ts::观点的净影响和归因去向都加得起来`。
@@ -199,12 +199,12 @@
 
 - **“专家意见冲突”只算真的反对**：一条观点加仓时其他桶都会小额减仓，原先这也算反对意见，
   54 期乘 7 个桶全部被判成冲突；现在只有两条已采纳的观点直接对同一桶给出相反方向才算，
-  剩 125 处。
+  剩 126 处。
   验收：`tests/backend/test_outcomes_committee.py::test_conflict_means_two_views_disagree_about_the_same_bucket`。
 
 - **后验收益与目标权重同源**：溯源页的“后验收益”原先把被截断和被弃用的观点按原始强度算
-  进去，与权重对不上：默认情景中国债券写成 −70bp，实际采纳的观点对应 +7bp。现在只计入
-  实际采纳的强度，由它反推出来的组合就是投影前的目标。
+  进去，与权重对不上：默认情景中国债券写成 −70bp，实际采纳的观点对应 +4bp。现在只计入
+  实际采纳的强度，由它反推出来的组合再按底仓比例扣掉观点多用的资金，就是投影前的目标。
   验收：`tests/backend/test_property_black_litterman.py::test_reported_posterior_only_counts_the_views_that_moved_the_weights`。
 
 - **说明文字与计算一致**：股债利差处在中性区间时弃权是正常结论，不再记成“输入降级”；被
@@ -366,7 +366,7 @@
 - **Risk Parity 求解改为循环坐标下降**：原先用数值梯度的 L-BFGS-B 且不检查是否收敛，
   风险贡献误差约 1e-5，协方差换个单位权重就会变；现在误差在 1e-12 以内，整体缩放
   严格不变，不收敛就报错。信号推导同时写出投影前后的风险贡献：投影前等于预算，
-  投影到约束集之后中国债券实际约 6.8%（预算 12.5%）、外汇约 29%（预算 25%）。
+  投影到约束集之后中国债券实际约 7.7%（预算 12.5%）、外汇约 32%（预算 25%）。
   验收：`tests/backend/test_property_risk_parity.py::test_risk_contributions_equal_budgets_and_weights_sum_to_one`、
   `tests/backend/test_property_risk_parity.py::test_weights_do_not_change_when_covariance_is_rescaled`、
   `tests/backend/test_property_risk_parity.py::test_strategic_signal_discloses_contributions_before_and_after_projection`。
