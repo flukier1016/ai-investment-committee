@@ -30,6 +30,7 @@ def isolated_runs(tmp_path_factory) -> Iterator[Path]:
 def fresh_rate_gate(monkeypatch) -> None:
     """每个测试各有自己的限流额度，结果不随运行顺序和前面调用了多少次接口而变。"""
     monkeypatch.setattr(guard, "compute_gate", guard.new_gate())
+    monkeypatch.setattr(guard, "replay_gate", guard.new_gate(5))
 
 
 @pytest.fixture(scope="session")

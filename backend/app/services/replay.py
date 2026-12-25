@@ -9,6 +9,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 
 from ..domain.guardrails import InfeasibleConstraintsError
 from ..domain.market_data import DataError, load_slice, trading_dates
@@ -23,7 +25,10 @@ REPLAYABLE_ID = re.compile(r"dec_(\d{4})(\d{2})(\d{2})_([a-z0-9_]+)_[0-9a-f]{6}(
 SIMULATION_MODES = {"backtest": "backtest", "daily": "daily"}
 
 
-def load(decision_id: str, scenario_ids: set[str]) -> DecisionRecord | None:
+Admit = Callable[[], AbstractContextManager]  # 要开算时进入：记名额、排队；默认直接放行
+
+
+def load(decision_id: str, scenario_ids: set[str], admit: Admit = nullcontext) -> DecisionRecord | None:
     """按编号取记录；没有时返回 None，文件损坏又还原不了时抛出读取错误。
 
     落库之后历史数据被修订或引擎升级，别的页面显示的已经是新结果，这里也换成新的，
@@ -36,10 +41,21 @@ def load(decision_id: str, scenario_ids: set[str]) -> DecisionRecord | None:
         damaged = exc
     if stored is not None and _is_current(stored):
         return stored
-    fresh = replay(decision_id, scenario_ids, stored.config if stored is not None else None)
+    fresh = replay(decision_id, scenario_ids, stored.config if stored is not None else None, admit)
     if fresh is None and damaged is not None:
         raise damaged
-    return fresh or stored
+    if fresh is None or (stored is not None and stored.basis == fresh.basis):
+        return stored
+    return fresh
+
+
+def current(decision_id: str) -> DecisionRecord | None:
+    """已落库、读得出、依据也没过时的记录：不用再跑引擎。"""
+    try:
+        record = store.get(decision_id)
+    except (OSError, ValueError):
+        return None
+    return record if record is not None and _is_current(record) else None
 
 
 def _is_current(record: DecisionRecord) -> bool:
@@ -60,8 +76,8 @@ def remember_config(config: AllocationConfig, digest: str) -> None:
         store.write_json(f"config_{digest}", config.model_dump())
 
 
-def replay(decision_id: str, scenario_ids: set[str],
-           config_payload: dict | None = None) -> DecisionRecord | None:
+def replay(decision_id: str, scenario_ids: set[str], config_payload: dict | None = None,
+           admit: Admit = nullcontext) -> DecisionRecord | None:
     """编号对不上当前数据和参数时返回 None；先核对编号，再跑完整决策。"""
     match = REPLAYABLE_ID.fullmatch(decision_id)
     if match is None or match[4] not in scenario_ids | set(SIMULATION_MODES):
@@ -80,7 +96,8 @@ def replay(decision_id: str, scenario_ids: set[str],
             or decision_id_for(slice_, scenario_id, config) != decision_id:
         return None
     try:
-        return run_decision_cached(scenario_id, asof, config,
-                                   mode=SIMULATION_MODES.get(scenario_id, "demo"))
+        with admit():
+            return run_decision_cached(scenario_id, asof, config,
+                                       mode=SIMULATION_MODES.get(scenario_id, "demo"))
     except InfeasibleConstraintsError:  # 旧记录的参数在新口径下无解
         return None

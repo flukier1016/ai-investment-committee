@@ -18,6 +18,19 @@
 
 ## 未发布
 
+- **限流按实际占用的算力记账**：算好的结果再看一遍原先也占名额，溯源页每打开一次就用掉一次，打开六百次全站
+  就算不了；周频回测和跑一次决策记得一样多；按编号打开没落库的决策却完全不限。现在算好的不计，月频回测
+  计 3 次、周频计 10 次，按编号重算另记一本账、另排一队，排队已满没算成的退还名额。
+  验收：`tests/backend/test_public_guard.py::test_requests_that_compute_nothing_do_not_use_up_the_allowance`、
+  `tests/backend/test_public_guard.py::test_a_backtest_counts_by_how_many_periods_it_runs`、
+  `tests/backend/test_public_guard.py::test_opening_unsaved_decisions_has_its_own_allowance`、
+  `tests/backend/test_public_guard.py::test_a_full_queue_does_not_cost_the_visitor_their_allowance`。
+
+- **换个写法不再算新的来源**：带端口的地址、同一户能随意换的 IPv6 地址、自己多写一行的转发头，原先都会被当成
+  另一个来源，各拿一份额度；只发一半就停住的请求 10 秒后回 408，不再一直占着连接。
+  验收：`tests/backend/test_public_guard.py::test_client_is_whoever_the_platform_says_it_is`、
+  `tests/backend/test_public_guard.py::test_a_request_that_never_finishes_is_let_go`。
+
 - **观点的上限和融合一起求解**：原先解出全部观点的推力之后再逐条截断，被截掉的观点留下一批用来抵消它的反向
   推力。滞胀情景里 Black-Litterman 判断中国股票该降 68 个基点，落库的后验却是升 15 个；把看空它的观点调高
   置信度，仓位反而从 0 加到 4.4%。现在上限和方向纪律写进同一个目标函数一起解，提高一条观点的置信度不会再

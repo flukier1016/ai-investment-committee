@@ -17,6 +17,11 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows 退化为进程内线程锁
+    fcntl = None
+
 from ..schemas.decision import DecisionRecord
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -65,8 +70,19 @@ class Lane:
             self._places.release()
 
 
-# 各页面共用的默认结果单独排一队：有人连着提交自定义回测，也挡不住别人打开总览和驾驶舱
-SHARED, CUSTOM = Lane(16), Lane(8)
+# 各页面共用的默认结果单独排一队：有人连着提交自定义回测、逐个打开没落库的决策，
+# 也挡不住别人打开总览和驾驶舱。三条合计要给其他页面留出工作线程（线程池共 40 个）
+SHARED, CUSTOM, REPLAYS = Lane(16), Lane(6), Lane(8)
+
+
+@contextmanager
+def exclusive(path: Path, within: threading.Lock) -> Iterator[None]:
+    """独占一份文件的“先读再写”：进程内靠线程锁，别的进程（命令行）靠旁边的 .lock 文件。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with within, path.with_name(f"{path.name}.lock").open("a+b") as lock_file:
+        if fcntl is not None:
+            fcntl.flock(lock_file, fcntl.LOCK_EX)  # 文件关闭时自动放开
+        yield
 
 
 def atomic_write(path: Path, text: str) -> None:

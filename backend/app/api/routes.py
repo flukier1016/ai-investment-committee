@@ -7,6 +7,7 @@ import logging
 import re
 from bisect import bisect_right
 from collections.abc import Callable
+from contextlib import contextmanager, nullcontext
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -18,8 +19,8 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_valid
 from ..domain import universe
 from ..domain.backtest import run_backtest
 from ..domain.daily import run_daily
-from ..domain.market_data import _prices, load_slice, trading_dates, visible_prices
-from ..domain.pipeline import config_digest, run_decision_cached
+from ..domain.market_data import _prices, load_slice, trading_dates
+from ..domain.pipeline import config_digest, decision_id_for, run_decision_cached
 from ..domain.spread_desk import desk_report
 from ..domain.versioning import result_cache_key
 from ..schemas.config import AllocationConfig
@@ -28,7 +29,7 @@ from ..services import outcomes, replay, store
 from ..services.bundle import to_bundle
 from ..services.report import write_decision_report
 from ..services.weekly import build_weekly
-from .guard import charge, printable
+from . import guard
 
 router = APIRouter(prefix="/api")
 
@@ -36,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[3]
 DEMO = ROOT / "data" / "demo"
 LEGACY = DEMO / "legacy"
 EVENT_WINDOW_DAYS = 14
+BACKTEST_COST = {"weekly": 10, "monthly": 3, "quarterly": 1}  # 占几个计算名额：大致按要跑多少期
 
 
 @lru_cache(maxsize=1)
@@ -74,7 +76,7 @@ class BacktestRequest(BaseModel):
             unknown = [k for k in data if k not in cls.model_fields]
             if isinstance(config, dict):
                 unknown += [f"config.{k}" for k in config if k not in AllocationConfig.model_fields]
-            request._ignored = [printable(name)[:60] for name in unknown[:20]]
+            request._ignored = [guard.printable(name)[:60] for name in unknown[:20]]
         return request
 
     def answer(self, payload: dict) -> dict:
@@ -110,9 +112,15 @@ def _events(asof: str) -> list[dict]:
     return [e for e in events if 0 <= e["days_to"] <= EVENT_WINDOW_DAYS]
 
 
-def _record(decision_id: str) -> DecisionRecord:
+def _record(decision_id: str, request: Request) -> DecisionRecord:
+    @contextmanager
+    def admit():
+        """没落库的要重算一期：编号可以离线推出来，不限量就能靠翻编号占满算力。"""
+        with guard.charged(request, guard.replay_gate), store.REPLAYS.turn():
+            yield
+
     try:
-        record = replay.load(decision_id, {s["id"] for s in _scenarios()["scenarios"]})
+        record = replay.load(decision_id, {s["id"] for s in _scenarios()["scenarios"]}, admit)
     except (OSError, ValueError) as exc:
         raise HTTPException(500, "决策记录文件损坏，无法解析") from exc
     if record is None:
@@ -129,7 +137,13 @@ def _persist(write: Callable, *args):
         return None
 
 
-@router.get("/health")
+def _default_decision(scenario: dict) -> DecisionRecord:
+    """情景按默认参数的决策。已落库的以落库那份为准：各页看到的耗时和创建时间才一致。"""
+    record = run_decision_cached(scenario["id"], scenario["asof"], AllocationConfig())
+    return _persist(store.save, record) or record
+
+
+@router.api_route("/health", methods=["GET", "HEAD"])
 async def health() -> dict:
     """async：不占线程池，别的请求都在排队算数时，健康检查照样答得上来。"""
     return {"status": "ok", "mode": "demo"}
@@ -172,12 +186,14 @@ def run(req: RunRequest, request: Request) -> dict:
     asof = req.asof or scenario["asof"]
     if pd.Timestamp(asof) > trading_dates()[-1]:
         raise HTTPException(400, "as-of 超出数据范围")
-    visible_prices(asof)  # 太早的日期算不了，不占计算名额
-    charge(request)
-    record = run_decision_cached(req.scenario_id, asof, config)
-    # 不可变记录已存在时，以落库版本为准；避免 schema 演进后
-    # 同一 decision_id 的 POST 新内存结果与随后 GET 旧记录不一致。
-    record = _persist(store.save, record) or record
+    slice_ = load_slice(asof)  # 太早的日期算不了，不占计算名额
+    record = replay.current(decision_id_for(slice_, req.scenario_id, config))
+    if record is None or record.config != config.model_dump():
+        with guard.charged(request, guard.compute_gate):
+            record = run_decision_cached(req.scenario_id, asof, config)
+        # 不可变记录已存在时，以落库版本为准；避免 schema 演进后
+        # 同一 decision_id 的 POST 新内存结果与随后 GET 旧记录不一致。
+        record = _persist(store.save, record) or record
     _persist(outcomes.store_pending, record)
     _persist(outcomes.resolve_pending)
     return req.answer(to_bundle(record))
@@ -189,19 +205,19 @@ def decisions() -> list[dict]:
 
 
 @router.get("/decisions/{decision_id}")
-def decision(decision_id: str) -> dict:
-    return to_bundle(_record(decision_id))
+def decision(decision_id: str, request: Request) -> dict:
+    return to_bundle(_record(decision_id, request))
 
 
 @router.get("/decisions/{decision_id}/record")
-def decision_record(decision_id: str) -> dict:
-    return json.loads(_record(decision_id).model_dump_json())
+def decision_record(decision_id: str, request: Request) -> dict:
+    return json.loads(_record(decision_id, request).model_dump_json())
 
 
 @router.get("/decisions/{decision_id}/report")
-def decision_report(decision_id: str) -> Response:
+def decision_report(decision_id: str, request: Request) -> Response:
     return Response(
-        content=write_decision_report(_record(decision_id)),
+        content=write_decision_report(_record(decision_id, request)),
         media_type="text/markdown",
     )
 
@@ -309,10 +325,13 @@ def cockpit(scenario_id: str = "recovery_2026") -> dict:
 @router.post("/backtest/run")
 def backtest(req: BacktestRequest, request: Request) -> dict:
     config = req.config or AllocationConfig()
-    charge(request)
+    done = store.read_json(result_cache_key("backtest", config.fingerprint_payload())) is not None
+    with nullcontext() if done else guard.charged(  # 早就算好的不占名额
+            request, guard.compute_gate, BACKTEST_COST[config.rebalance]):
+        result = run_backtest(config)
     if config != AllocationConfig():
         _persist(replay.remember_config, config, config_digest(config))
-    return req.answer(run_backtest(config))
+    return req.answer(result)
 
 
 @router.get("/daily")

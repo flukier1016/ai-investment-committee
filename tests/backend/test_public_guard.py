@@ -12,10 +12,12 @@ import anyio
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from starlette.datastructures import Headers
 
 import app.main as main_module
 from app.api import guard, routes
 from app.domain import pipeline
+from app.domain.market_data import load_slice
 from app.schemas.config import AllocationConfig
 from app.services import outcomes, store
 
@@ -30,20 +32,28 @@ def test_rate_gate_limits_per_client_and_in_total():
     assert "全站" in g.take("c")
 
 
-def test_compute_posts_get_429_after_limit_but_reads_still_work(monkeypatch):
+def _settings(target_vol: float) -> dict:
+    return {"config": {"target_vol": target_vol, "rebalance": "quarterly"}}
+
+
+def test_compute_posts_get_429_after_limit_but_reads_still_work(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "RUNS", tmp_path)
     monkeypatch.setattr(guard, "compute_gate", guard.RateGate(2, 600, 100, 3600))
     client = TestClient(main_module.app)
-    assert [client.post(path, json={}).status_code for path in (RUN, BACKTEST)] == [200, 200]
+    assert [client.post(path, json=_settings(0.05)).status_code for path in (RUN, BACKTEST)] == [200, 200]
     for path in (RUN, BACKTEST):  # 两个计算接口合用一份额度
-        blocked = client.post(path, json={})
+        blocked = client.post(path, json=_settings(0.06))
         assert blocked.status_code == 429 and "同一来源" in blocked.json()["detail"]
         assert 590 <= int(blocked.headers["Retry-After"]) <= 600, "说的是真要等多久"
-    assert client.post(RUN, json={}, headers={"X-Real-IP": "203.0.113.9"}).status_code == 200
-    assert client.get("/api/health").status_code == 200
+        assert client.post(path, json=_settings(0.05)).status_code == 200, "算好的结果照常看得到"
+    assert client.post(RUN, json=_settings(0.06), headers={"X-Real-IP": "203.0.113.9"}).status_code == 200
+    assert client.get("/api/health").status_code == client.head("/api/health").status_code == 200
 
 
-def test_requests_that_compute_nothing_do_not_use_up_the_allowance(monkeypatch):
-    """填错参数、访问不存在的路径都很便宜，算进额度就能用它们把全站的计算名额耗光。"""
+def test_requests_that_compute_nothing_do_not_use_up_the_allowance(tmp_path, monkeypatch):
+    """填错参数、访问不存在的路径、再看一遍算好的结果都很便宜，算进额度就能用它们把全站的
+    计算名额耗光：溯源页每打开一次都会请求一次默认决策。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
     monkeypatch.setattr(guard, "compute_gate", guard.RateGate(1, 600, 1, 3600))
     client = TestClient(main_module.app)
     for i in range(3):
@@ -53,20 +63,96 @@ def test_requests_that_compute_nothing_do_not_use_up_the_allowance(monkeypatch):
         assert client.post(RUN, json={"scenario_id": "nope"}, headers=away).status_code == 404
         for impossible_date in ("2099-01-01", "2020-03-02", "1999-12-31"):
             assert client.post(RUN, json={"asof": impossible_date}, headers=away).status_code == 400
-    assert client.post(RUN, json={}).status_code == 200
-    refused = client.post(RUN, json={}, headers={"X-Real-IP": "203.0.113.9"})
+    assert client.post(RUN, json={}).status_code == 200  # 第一次要算，用掉唯一的名额
+    for i in range(3):
+        assert client.post(RUN, json={}, headers={"X-Real-IP": f"198.51.100.{i}"}).status_code == 200
+    refused = client.post(RUN, json=_settings(0.06), headers={"X-Real-IP": "203.0.113.9"})
     assert refused.status_code == 429 and "全站" in refused.json()["detail"]
     assert int(refused.headers["Retry-After"]) > 3500
 
 
-@pytest.mark.parametrize("headers,expected", [
-    ({}, "10.0.0.1"),
-    ({"x-real-ip": "203.0.113.9"}, "203.0.113.9"),
-    ({"x-real-ip": "203.0.113.9", "x-forwarded-for": "1.1.1.1, 2.2.2.2"}, "203.0.113.9"),
-    ({"x-forwarded-for": "1.1.1.1, 203.0.113.9"}, "203.0.113.9"),  # 第一跳由访客自己填
-    ({"x-real-ip": " ", "x-forwarded-for": ""}, "10.0.0.1"),
+def test_a_backtest_counts_by_how_many_periods_it_runs(tmp_path, monkeypatch):
+    """周频回测要跑两百多期、占几秒算力，和跑一次决策记得一样多，几个来源就能让别人一直排队。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    monkeypatch.setattr(routes, "run_backtest", lambda config: {})
+    monkeypatch.setattr(guard, "compute_gate", guard.RateGate(20, 600, 100, 3600))
+    client = TestClient(main_module.app)
+    for i, (rebalance, affordable) in enumerate({"weekly": 2, "monthly": 6, "quarterly": 20}.items()):
+        answers = [client.post(BACKTEST, json={"config": {"rebalance": rebalance}},
+                               headers={"X-Real-IP": f"198.51.100.{i}"}) for _ in range(affordable + 1)]
+        assert [a.status_code for a in answers] == [200] * affordable + [429], rebalance
+        assert ("按 10 次计" in answers[-1].json()["detail"]) == (rebalance == "weekly")
+
+
+def test_a_full_queue_does_not_cost_the_visitor_their_allowance(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    monkeypatch.setattr(store, "CUSTOM", store.Lane(1))
+    monkeypatch.setattr(guard, "compute_gate", guard.RateGate(10, 600, 10, 3600))
+    client, weekly = TestClient(main_module.app), {"config": {"rebalance": "weekly"}}
+    with store.CUSTOM.turn():
+        assert [client.post(BACKTEST, json=weekly).status_code for _ in range(3)] == [503] * 3
+    monkeypatch.setattr(routes, "run_backtest", lambda config: {})
+    assert [client.post(BACKTEST, json=weekly).status_code for _ in range(2)] == [200, 429]
+
+
+def test_opening_unsaved_decisions_has_its_own_allowance(tmp_path, monkeypatch):
+    """回测列出的编号没有落库，打开一个要跑一次引擎；编号能离线推出来，不限量就能靠翻编号占满算力。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    monkeypatch.setattr(guard, "replay_gate", guard.RateGate(2, 600, 100, 3600))
+    client = TestClient(main_module.app)
+    ids = [pipeline.decision_id_for(load_slice(day), "backtest", AllocationConfig())
+           for day in ("2026-04-30", "2026-05-29", "2026-06-30")]
+    assert [client.get(f"/api/decisions/{i}").status_code for i in ids] == [200, 200, 429]
+    for part in ("", "/record", "/report"):
+        assert client.get(f"/api/decisions/{ids[2]}{part}").status_code == 429
+    assert client.get(f"/api/decisions/{ids[2]}", headers={"X-Real-IP": "203.0.113.9"}).status_code == 200
+    # 没跑引擎的不受影响：编号不对、已经落库，或者去算新的
+    assert client.get("/api/decisions/dec_20260709_recovery_2026_000000e9e97d").status_code == 404
+    saved = client.post(RUN, json={}).json()["decision_id"]
+    assert [client.get(f"/api/decisions/{saved}").status_code for _ in range(3)] == [200] * 3
+
+
+def test_opening_unsaved_decisions_waits_in_its_own_queue(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    monkeypatch.setattr(store, "REPLAYS", store.Lane(1))
+    monkeypatch.setattr(guard, "replay_gate", guard.RateGate(1, 600, 100, 3600))
+    client = TestClient(main_module.app)
+    unsaved = pipeline.decision_id_for(load_slice("2026-06-30"), "backtest", AllocationConfig())
+    with store.REPLAYS.turn():
+        assert [client.get(f"/api/decisions/{unsaved}").status_code for _ in range(3)] == [503] * 3
+        for path in ("/api/overview", "/api/cockpit"):
+            assert client.get(path).status_code == 200, path
+        assert client.post(BACKTEST, json=_settings(0.07)).status_code == 200
+    assert [client.get(f"/api/decisions/{unsaved}").status_code for _ in range(2)] == [200, 429]
+
+
+def test_a_limit_of_zero_turns_computing_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    for gate, wait in ((guard.RateGate(0, 600, 600, 3600), "600"), (guard.RateGate(60, 600, 0, 3600), "3600")):
+        monkeypatch.setattr(guard, "compute_gate", gate)
+        refused = TestClient(main_module.app).post(RUN, json={})
+        assert refused.status_code == 429 and refused.headers["Retry-After"] == wait
+
+
+REAL, FORWARDED = "x-real-ip", "x-forwarded-for"
+
+
+@pytest.mark.parametrize("lines,expected", [
+    ([], "10.0.0.1"),
+    ([(REAL, "203.0.113.9")], "203.0.113.9"),
+    ([(REAL, "203.0.113.9"), (FORWARDED, "1.1.1.1, 2.2.2.2")], "203.0.113.9"),
+    ([(FORWARDED, "1.1.1.1, 203.0.113.9")], "203.0.113.9"),  # 第一跳由访客自己填
+    ([(FORWARDED, "1.1.1.1"), (FORWARDED, "203.0.113.9")], "203.0.113.9"),  # 自己填的那一行也在前
+    ([(REAL, " "), (FORWARDED, "")], "10.0.0.1"),
+    ([(FORWARDED, "203.0.113.9:51234")], "203.0.113.9"),  # 带端口时，每个连接的端口都不同
+    ([(REAL, "::ffff:203.0.113.9")], "203.0.113.9"),
+    ([(REAL, "2001:db8:1:2::1")], "2001:db8:1:2::/64"),  # 一户能随意换的地址都在同一段里
+    ([(REAL, "2001:db8:1:2:ffff:ffff:ffff:ffff")], "2001:db8:1:2::/64"),
+    ([(REAL, "[2001:db8:1:3::1]:443")], "2001:db8:1:3::/64"),
+    ([(REAL, "x" * 5000)], "x" * 100),
 ])
-def test_client_is_whoever_the_platform_says_it_is(headers, expected):
+def test_client_is_whoever_the_platform_says_it_is(lines, expected):
+    headers = Headers(raw=[(name.encode(), value.encode()) for name, value in lines])
     assert guard.client_id(headers, "10.0.0.1") == expected
 
 
@@ -124,6 +210,8 @@ def test_window_slides_and_expired_clients_are_forgotten(monkeypatch):
     assert g.take("b") is None and "全站" in g.take("c")
     now[0] = 50.0
     assert [g.take(c) for c in "cde"] == [None] * 3
+    now[0] = 61.0
+    assert "全站" in g.take("c"), "自己的窗口过了，全站的还没过"
     now[0] = 100.0
     assert g.take("f") is None
     assert set(g._by_client) == {"f"}, "窗口外的来源已清掉"
@@ -172,6 +260,30 @@ def test_body_arriving_in_pieces_is_reassembled():
     response = TestClient(main_module.app).post(
         "/api/decisions/run", content=_chunks(3), headers={"content-type": "application/json"})
     assert response.status_code == 200, "没超限的分块请求照常处理，未知字段忽略"
+
+
+def test_a_request_that_never_finishes_is_let_go():
+    """只发一半就停住的请求会一直占着连接：过了时限回 408，不再等它。"""
+    answers, pieces = [], [b"{", b"}"]
+
+    def reach(patience: float, pause: float) -> list:
+        async def receive() -> dict:
+            await anyio.sleep(0 if len(pieces) == 2 else pause)
+            return {"type": "http.request", "body": pieces.pop(0), "more_body": bool(pieces)}
+
+        async def send(message: dict) -> None:
+            answers.append(message.get("status"))
+
+        async def app(_scope, receive, send) -> None:
+            assert (await receive())["body"] + (await receive())["body"] == b"{}"
+            await send({"type": "http.response.start", "status": 200})
+
+        anyio.run(guard.BodyLimit(app, limit=1024, patience=patience), {"type": "http"}, receive, send)
+        return answers
+
+    assert reach(patience=5, pause=0.01) == [200], "慢一点但发完了的照常处理"
+    pieces[:], answers[:] = [b"{", b"}"], []
+    assert reach(patience=0.05, pause=30)[0] == 408
 
 
 def test_derived_results_keep_what_is_still_being_read(tmp_path, monkeypatch):
@@ -241,7 +353,7 @@ def test_custom_backtests_cannot_shut_out_the_pages_everyone_shares(tmp_path, mo
 
 
 def test_full_queues_still_leave_threads_for_everyone_else():
-    """每个排队的请求占一个工作线程：两条队列都排满，也要留出线程回应其他页面。"""
+    """每个排队的请求占一个工作线程：几条队列都排满，也要留出线程回应其他页面。"""
     async def threads() -> float:
         return anyio.to_thread.current_default_thread_limiter().total_tokens
 
@@ -253,7 +365,7 @@ def test_full_queues_still_leave_threads_for_everyone_else():
             lane._places.release()
         return taken
 
-    assert 0 < places(store.SHARED) + places(store.CUSTOM) <= anyio.run(threads) - 10
+    assert 0 < sum(map(places, (store.SHARED, store.CUSTOM, store.REPLAYS))) <= anyio.run(threads) - 10
 
 
 def test_simultaneous_first_visits_compute_the_history_once(tmp_path, monkeypatch, record):
