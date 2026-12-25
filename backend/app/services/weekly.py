@@ -8,7 +8,8 @@ from __future__ import annotations
 import pandas as pd
 
 from ..domain import universe
-from ..domain.labels import BUCKET_ZH
+from ..domain.guardrails import triggered_rules
+from ..domain.labels import BUCKET_ZH, CLASS_ZH
 from ..domain.market_data import _prices, trading_dates
 from ..domain.pipeline import run_decision_cached as run_decision
 from ..domain.stance import STANCE_NEUTRAL, resolve_bucket_stances
@@ -50,14 +51,14 @@ def build_weekly(scenario_id: str, asof: str, config: AllocationConfig) -> dict:
         if abs(delta) > 0.002:
             changes.append({"bucket": b, "label": BUCKET_ZH[b],
                             "prev": prev_record.bucket_weights[b],
-                            "now": record.bucket_weights[b], "delta": round(delta, 4)})
+                            "now": record.bucket_weights[b], "delta": round(delta, 6)})
     changes.sort(key=lambda x: -abs(x["delta"]))
 
-    triggered = [a.model_dump() for a in record.guardrail_actions if a.triggered]
+    triggered = [a.model_dump() for a in triggered_rules(record.guardrail_actions)]
     prior_b = universe.aggregate_to_buckets(record.prior.w_strategic)
     bucket_stances = resolve_bucket_stances(
         record.bucket_stances, prior_b, record.bucket_weights, universe.bucket_ids())
-    tactical = {b: round(record.bucket_weights[b] - prior_b[b], 4)
+    tactical = {b: round(record.bucket_weights[b] - prior_b[b], 6)
                 for b in universe.bucket_ids()
                 if bucket_stances[b] != STANCE_NEUTRAL}
 
@@ -68,7 +69,7 @@ def build_weekly(scenario_id: str, asof: str, config: AllocationConfig) -> dict:
         "scenario_id": scenario_id,
         "market_summary": week_ret,
         "signals": signals,
-        "strategic_base": {b: round(v, 4) for b, v in prior_b.items()},
+        "strategic_base": {b: round(v, 6) for b, v in prior_b.items()},
         "tactical_tilts": tactical,
         "bucket_stances": bucket_stances,
         "target_classes": record.class_weights,
@@ -76,7 +77,7 @@ def build_weekly(scenario_id: str, asof: str, config: AllocationConfig) -> dict:
         "weight_changes": changes,
         "risk_events": triggered,
         "guardrail_summary": {
-            "total": len(record.guardrail_actions),
+            "total": sum(a.rule != "projection" for a in record.guardrail_actions),
             "triggered": len(triggered),
         },
         "checks": record.checks,
@@ -130,7 +131,7 @@ def _to_markdown(r: dict) -> str:
         "## 五、目标权重与变化",
         "",
         "| 大类 | 目标权重 |", "|---|---|",
-        *[f"| {c} | {_fmt_pct(v)} |" for c, v in r["target_classes"].items()],
+        *[f"| {CLASS_ZH[c]} | {_fmt_pct(v)} |" for c, v in r["target_classes"].items()],
         "",
     ]
     if r["weight_changes"]:

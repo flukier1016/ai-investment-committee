@@ -212,6 +212,11 @@ def round_within_constraints(weights: np.ndarray, asset_order: list[str],
     return {a: int(u) / WEIGHT_UNITS for a, u in zip(asset_order, units)}
 
 
+def triggered_rules(actions: list[GuardrailAction]) -> list[GuardrailAction]:
+    """越了界的规则。“风控投影”一行说的是它们触发之后做了什么，不算又一条规则。"""
+    return [a for a in actions if a.triggered and a.rule != "projection"]
+
+
 def apply_guardrails(w_uncon: np.ndarray, sigma: np.ndarray, asset_order: list[str],
                      config: AllocationConfig) -> tuple[np.ndarray, list[GuardrailAction]]:
     caps = asset_caps(asset_order, config)

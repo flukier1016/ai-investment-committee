@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from ..domain import universe
+from ..domain.guardrails import triggered_rules
 from ..domain.labels import BUCKET_ZH, CLASS_ZH
 from ..domain.stance import resolve_bucket_stances
 from ..schemas.decision import DecisionRecord, TracedSignal, View
@@ -149,7 +150,7 @@ def write_decision_report(record: DecisionRecord) -> str:
         [bucket["id"] for bucket in buckets],
     )
     views = _view_rows(record)
-    triggered_count = sum(1 for action in record.guardrail_actions if action.triggered)
+    rules = [action for action in record.guardrail_actions if action.rule != "projection"]
 
     lines = [
         "# 智策 AI 投委会决策纪要",
@@ -168,7 +169,7 @@ def write_decision_report(record: DecisionRecord) -> str:
         "再由 Black-Litterman Model 完成确定性融合。",
         "",
         f"- 观点数量：{len(views)}",
-        f"- 风控规则：共 {len(record.guardrail_actions)} 条，触发 {triggered_count} 条",
+        f"- 风控规则：共 {len(rules)} 条，触发 {len(triggered_rules(rules))} 条",
         f"- 降级输入：{len(record.degraded_inputs)} 项",
         "- 数字口径：全部直接取自本条不可变 DecisionRecord 或由其三层权重做确定性汇总；无叙事模型参与数值计算。",
         "",

@@ -167,7 +167,8 @@ def _index_row(path: Path) -> dict | None:
             "scenario_id": d["scenario_id"], "created_at": d["created_at"],
             "conclusion": d["conclusion"],
             "class_weights": d["class_weights"],
-            "guardrails_triggered": sum(1 for a in d["guardrail_actions"] if a["triggered"]),
+            "guardrails_triggered": sum(
+                1 for a in d["guardrail_actions"] if a["triggered"] and a["rule"] != "projection"),
         }
     except (OSError, *DAMAGED):
         return None

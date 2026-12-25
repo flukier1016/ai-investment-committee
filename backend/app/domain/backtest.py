@@ -16,6 +16,7 @@ import pandas as pd
 
 from ..schemas.config import AllocationConfig
 from . import universe
+from .guardrails import triggered_rules
 from .market_data import _prices, trading_dates
 from .pipeline import run_decision_cached as run_decision
 from .versioning import result_cache_key
@@ -157,7 +158,7 @@ def _compute(config: AllocationConfig) -> dict:
             "turnover": round(turnover, 4), "cost_bps": round(cost * 10_000, 1),
             "views": len(record.bl_inputs["views"]),
             "regime": record.signals_by_id[record.input_signals[2]].values.get("regime"),
-            "triggered": [a.rule for a in record.guardrail_actions if a.triggered],
+            "triggered": [a.rule for a in triggered_rules(record.guardrail_actions)],
         })
         held_w = _drifted_weights(prices, w, d, end)
         held_w_rp = _drifted_weights(prices, w_rp, d, end)

@@ -26,6 +26,13 @@
   验收：`tests/backend/test_property_black_litterman.py::test_raising_confidence_never_weakens_the_view`、
   `tests/backend/test_property_black_litterman.py::test_views_at_a_limit_equal_textbook_views_with_less_confidence`。
 
+- **委员会的说法和数字对得上**：碰到上限的观点原先一律写“判断比采纳量更强”，不设限时方向相反的也这么写；专家冲突
+  给的“净偏离”是风控之前的数，有几处连方向都反了；“风控投影”是触发后的汇总行，却被各处当成又一条规则多算一次。
+  现在三处都按落库的数字写，周报和溯源页的同一个权重也不再差 0.1。
+  验收：`tests/backend/test_property_views.py::test_the_committee_says_only_what_the_figures_show`、
+  `tests/backend/test_outcomes_committee.py::test_every_page_counts_the_same_triggered_rules`、
+  `tests/backend/test_api.py::test_pages_get_the_stored_numbers_not_a_rounded_copy`。
+
 - **归因、投影和业绩公式按定义逐项核对**：原先改错其中一处，只有接口样本会变，说不出错在哪里；现在每一段归因、
   后验收益、组合波动、投影距离、夏普和换手都在测试里按定义独立重算。同时修正两处：τ 调到千万分之一时权重会跟着变，
   某类资产的上限压到零时观点的资产份额是随机的。溯源页的后验收益标明是相对现金的超额收益。

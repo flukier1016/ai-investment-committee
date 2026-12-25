@@ -136,11 +136,11 @@ def run_decision(scenario_id: str, asof: str, config: AllocationConfig,
     for v, l, lr in zip(views, bl.lambdas, bl.lambdas_raw):
         deriv = v.derivation
         if l == 0.0:
-            deriv += f"；采纳其他观点后，后验收益已达到或越过它的目标 Q，按方向纪律未采纳（不设上限时 λ={lr:+.4f}）"
+            deriv += f"；采纳其他观点后，后验收益已达到或越过它的目标 Q，按方向纪律未采纳（两条界限都不设时 λ={lr:+.4f}）"
         elif abs(l) == config.max_view_tilt:
-            deriv += f"；λ 达到单观点倾斜上限，取 {l:+.4f}（不设上限时为 {lr:+.4f}）"
+            deriv += f"；λ 达到单观点倾斜上限，取 {l:+.4f}（两条界限都不设时为 {lr:+.4f}）"
         elif l != lr:
-            deriv += f"；其他观点达到上限后一起重解，λ 由 {lr:+.4f} 变为 {l:+.4f}"
+            deriv += f"；其他观点碰到上限或未被采纳后一起重解，λ 由 {lr:+.4f} 变为 {l:+.4f}"
         annotated.append(v.model_copy(update={"lam": round(l, 6), "lam_raw": round(lr, 6),
                                               "derivation": deriv}))
     views = annotated

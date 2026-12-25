@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from ..domain import universe
-from ..domain.guardrails import asset_caps
+from ..domain.guardrails import asset_caps, triggered_rules
 from ..domain.labels import BUCKET_ZH
 from ..schemas.config import AllocationConfig
 from ..schemas.decision import DecisionRecord
@@ -18,23 +18,31 @@ METHOD_NAMES = {"risk_parity": "Risk Parity", "tsmom": "Time Series Momentum",
 
 # 三视角只按约束边界和闭合容差分类，不另造经验阈值；不参与权重或裁决计分。
 RISK_FACT_TOL = 1e-6
+VOL_TOL = 6e-6  # 组合波动落库 5 位小数：差在半个末位以内就是“正好用满”，不是超预算
 
 
 def _number(value: float) -> float:
     return round(float(value), 6)
 
 
+def _points(value: float) -> str:
+    """权重差写成百分点；舍入后是零就写 +0.0，不写 -0.0。"""
+    return f"{round(value * 100, 1) + 0.0:+.1f}"
+
+
 def aggressive_risk_perspective(portfolio_vol: float, target_vol: float) -> dict:
     """激进视角：只读波动预算使用率，不建议或生成任何权重。"""
     if portfolio_vol < 0 or target_vol <= 0:
         raise ValueError("波动率必须满足 portfolio_vol >= 0 且 target_vol > 0")
-    utilization = portfolio_vol / target_vol
     remaining_vol = target_vol - portfolio_vol
-    remaining_share = 1.0 - utilization
-    if utilization < 1.0 - RISK_FACT_TOL:
+    if abs(remaining_vol) <= VOL_TOL:
+        remaining_vol = 0.0
+    remaining_share = remaining_vol / target_vol
+    utilization = 1.0 - remaining_share
+    if remaining_vol > 0:
         assessment = "capacity_remaining"
         interpretation = "激进视角认为仍有战术表达空间，但任何增配仍须通过硬约束。"
-    elif utilization <= 1.0 + RISK_FACT_TOL:
+    elif remaining_vol == 0:
         assessment = "at_budget"
         interpretation = "激进视角也不支持继续扩张风险，新增表达应先释放现有预算。"
     else:
@@ -243,22 +251,25 @@ def build_committee_review(record: DecisionRecord) -> dict:
     views = record.bl_inputs.get("views", [])
     challenges: list[dict] = []
 
-    # --- 质疑 1：碰到推力上限的观点（想要的比采纳的多） ---
+    # --- 质疑 1：碰到推力上限的观点。碰到上限就说明后验还没到它的目标，放开上限它还会加码；
+    # 不设限时的 λ 不一定更大：别的观点也一起放开，可能轮到它去抵消它们，连符号都会反过来 ---
     limit = float(record.config.get("max_view_tilt", 0.05))
     capped = [v for v in views if abs(v.get("lambda", 0.0)) >= round(limit, 6) > 0]
     for v in capped:
         method = _view_method(record, v)
+        lam, raw = v.get("lambda", 0.0), v.get("lambda_raw", 0.0)
+        against = "，反号是因为别的观点那时会把后验推过它的目标" if raw * lam < 0 else ""
         challenges.append({
             "id": f"challenge_capped_{v['view_id']}",
             "kind": "capped",
-            "text": f"「{v.get('label', v['view_id'])}」碰到单观点推力上限，只采纳 "
-                    f"λ={v.get('lambda', 0):+.4f}。{METHOD_NAMES.get(method, method)} "
-                    "的判断比最终采纳量更强，是否低估了该观点？",
+            "text": f"{METHOD_NAMES.get(method, method)} 的「{v.get('label', v['view_id'])}」"
+                    f"碰到单观点推力上限，只采纳 λ={lam:+.4f}，后验收益还没到它的目标，"
+                    "是否低估了该观点？",
             "refs": {"view_id": v["view_id"], "signal_ids": v.get("source_signal_ids", [])},
             "response": {
-                "text": "低波动腿的 λ 天然放大，不设上限会让一条观点主导整个组合。上限与融合"
-                        "一起求解，等于把它的置信度调低到刚好用满上限；全部观点都不设限时的 λ "
-                        f"是 {v.get('lambda_raw', 0):+.4f}，已落库，可在技术工作台复核。",
+                "text": "观点腿的波动越低，λ 越大，不设上限会让一条观点主导整个组合。上限与融合"
+                        "一起求解，等于把它的置信度调低到刚好用满上限；两条界限都不设时它的 λ "
+                        f"是 {raw:+.4f}{against}。",
                 "refs": {"view_id": v["view_id"]},
             },
         })
@@ -285,12 +296,13 @@ def build_committee_review(record: DecisionRecord) -> dict:
     # 归因里的贡献含预算中性的资金腾挪：一条观点加仓，其他桶都会出现小额减仓，
     # 那不是专家对这些桶有意见，所以方向只看观点自己的腿。
     for bucket, parts in record.attribution.items():
-        view_parts = {k: x for k, x in parts.items() if k not in ("prior", "guardrail")}
         members = universe.assets_in_bucket(bucket)
         push = {v["view_id"]: v["lambda"] * sum(v["P"].get(a, 0.0) for a in members) for v in views}
         pos = [k for k, x in push.items() if x > 5e-4]
         neg = [k for k, x in push.items() if x < -5e-4]
         if pos and neg:
+            clipped = parts.get("guardrail", 0.0)
+            net = sum(parts.values()) - parts["prior"]
             challenges.append({
                 "id": f"challenge_conflict_{bucket}",
                 "kind": "conflict",
@@ -298,17 +310,17 @@ def build_committee_review(record: DecisionRecord) -> dict:
                         f"{len(pos)} 条观点主张加仓、{len(neg)} 条主张减仓——委员会真的有共识吗？",
                 "refs": {"bucket": bucket, "view_ids": pos + neg},
                 "response": {
-                    "text": "分歧本身是委员会架构的特性而非缺陷：各方法收益来源正交、"
-                            "失效场景错开。Black-Litterman Model 按各观点的不确定性 Ω 加权融合，"
-                            f"{BUCKET_ZH.get(bucket, bucket)}的净偏离为 "
-                            f"{sum(view_parts.values()) * 100:+.1f} 个百分点，"
-                            "每一段贡献都可展开复核。",
+                    "text": "分歧是允许的：趋势、宏观、估值各看各的信息，方向可以不同。"
+                            "Black-Litterman Model 按各观点的不确定性 Ω 加权融合，"
+                            f"{BUCKET_ZH.get(bucket, bucket)}最终比底仓 {_points(net)} 个百分点"
+                            + (f"，其中风控投影 {_points(clipped)}" if abs(clipped) >= 5e-4 else "")
+                            + "，每一段贡献都可展开复核。",
                     "refs": {"bucket": bucket},
                 },
             })
 
     # --- 质疑 4：触发的风控规则 ---
-    triggered = [a for a in record.guardrail_actions if a.triggered]
+    triggered = triggered_rules(record.guardrail_actions)
     for a in triggered:
         challenges.append({
             "id": f"challenge_guardrail_{a.rule}",
@@ -360,7 +372,7 @@ def build_committee_review(record: DecisionRecord) -> dict:
     else:
         verdict_text = (f"{len(views)} 条议案中 {len(adopted)} 条被采纳"
                         f"（触及上限 {len(capped)}、未采纳 {len(rejected)}），"
-                        f"风控触发 {len(triggered)} 项均已投影处理"
+                        + (f"风控触发 {len(triggered)} 项，已投影处理" if triggered else "风控无触发")
                         + (f"，{len(record.degraded_inputs)} 项输入降级已留痕" if record.degraded_inputs else "")
                         + "；质询意见均有据可查，配置有保留地通过。")
         verdict = "pass_with_notes"

@@ -75,7 +75,7 @@ def risk_parity_signal(slice_: MarketSlice, config: AllocationConfig, sigma: np.
         method="risk_parity", method_name=METHOD_NAMES["risk_parity"],
         layer="strategic", view_type="risk_budget",
         asof=slice_.asof.isoformat(),
-        values={k: round(v, 4) for k, v in bucket_w.items()},
+        values={k: round(v, 6) for k, v in bucket_w.items()},
         strength={}, confidence=1.0, horizon_days=252,  # 先验没有 Ω，不参与置信度折减
         rationale="估计 26 个风险资产协方差，四大类等风险贡献、桶内逆波动率，投影到约束内后汇总为 7 个展示桶的战略底仓。",
         abstain=[],
@@ -138,7 +138,7 @@ def tsmom_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedS
         layer="tactical", view_type="direction",
         asof=slice_.asof.isoformat(),
         values=directions, strength=strength,
-        confidence=round(conf, 2), horizon_days=60,
+        confidence=round(conf, 4), horizon_days=60,
         rationale="对 26 个风险资产计算 12-1 动量（形成期 252 日、跳过最近 21 日）"
                   "并除以 60 日波动率，按桶聚合方向；"
                   f"|标准化分数|≥{threshold} 才发言，现金无趋势弃权。",
@@ -193,7 +193,7 @@ def clock_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedS
         asof=slice_.asof.isoformat(),
         values=values,
         strength={k: round(clock_strength(prob), 3) for k in tilts},
-        confidence=round(prob, 2), horizon_days=90,
+        confidence=prob, horizon_days=90,
         rationale=f"最新可见 PMI={pmi[-1]:.1f}、CPI同比={cpi[-1]:.2f}%（{latest_month}，按发布日过滤），"
                   f"增长轴 {growth_axis:+.2f}、通胀轴 {inflation_axis:+.2f} → {REGIME_ZH[regime]}象限概率 {prob:.0%}。",
         abstain=[b for b in universe.bucket_ids() if b not in tilts],

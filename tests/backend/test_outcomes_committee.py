@@ -270,7 +270,34 @@ def test_committee_counts_match_record(config):
     views = record.bl_inputs["views"]
     assert score["views_total"] == len(views)
     assert score["views_adopted"] == sum(1 for v in views if v.get("lambda", 0.0) != 0.0)
-    assert score["guardrails_triggered"] == sum(1 for a in record.guardrail_actions if a.triggered)
+    lit = {a.rule for a in record.guardrail_actions if a.triggered}
+    assert "projection" in lit and score["guardrails_triggered"] == len(lit - {"projection"})
+
+
+def test_every_page_counts_the_same_triggered_rules(tmp_path, monkeypatch):
+    """“风控投影”说的是触发之后做了什么，不是又一条规则：原先各处都把它多算了一条。"""
+    from app.services import store
+    from app.services.report import write_decision_report
+    from app.services.weekly import build_weekly
+
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    relaxed = AllocationConfig(single_asset_cap=0.4, cn_equity_cap=0.9, equity_class_cap=0.9, bond_floor=0.0)
+    for config in (AllocationConfig(), relaxed):
+        record = run_decision("recovery_2026", "2026-07-09", config)
+        store.save(record)
+        rules = [a for a in record.guardrail_actions if a.rule != "projection"]
+        lit = sum(a.triggered for a in rules)
+        assert lit == (0 if config is relaxed else 1)
+        review = build_committee_review(record)
+        assert [c["kind"] for c in review["challenges"]].count("guardrail") == lit
+        assert ("风控无触发" if not lit else f"风控触发 {lit} 项") in review["verdict"]["text"]
+        weekly = build_weekly("recovery_2026", "2026-07-09", config)
+        assert weekly["guardrail_summary"] == {"total": len(rules), "triggered": lit}
+        assert len(weekly["risk_events"]) == lit
+        assert f"风控规则 {len(rules)} 条，触发 {lit} 条" in weekly["markdown"]
+        assert f"风控规则：共 {len(rules)} 条，触发 {lit} 条" in write_decision_report(record)
+        row = next(r for r in store.list_index() if r["decision_id"] == record.decision_id)
+        assert row["guardrails_triggered"] == lit
 
 
 def test_outcomes_concurrent_writes(isolated_outcomes, config, monkeypatch):

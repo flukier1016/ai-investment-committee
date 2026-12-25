@@ -23,6 +23,7 @@ from app.domain.signals import TSMOM_SCORE_CAP, clock_signal, erp_signal, tsmom_
 from app.domain.views import CLOCK_Q_SCALE, CONFIDENCE_BOUNDS, ERP_Q_SCALE, Q_CAP, TSMOM_Q_SCALE, build_views
 from app.schemas.config import AllocationConfig
 from app.schemas.decision import View
+from app.services.committee import build_committee_review
 
 SCENARIOS = {"recovery_2026": "2026-07-09", "overheat_2025": "2025-06-30",
              "stagflation_2022": "2022-10-14", "recession_2023": "2023-06-30"}
@@ -212,21 +213,46 @@ def test_every_attribution_segment_is_that_views_own_push(replay):
 
 
 def test_the_text_says_what_became_of_each_views_lambda(record, config):
-    """未采纳、到上限、一起重解各写各的，写出的两个数就是落库的 λ 和不设上限时的 λ。"""
+    """未采纳、到上限、一起重解各写各的，写出的两个数就是落库的 λ 和两条界限都不设时的 λ。"""
     seen = set()
     for view in record.bl_inputs["views"]:
         adopted, raw, text = view["lambda"], view["lambda_raw"], view["derivation"]
         if adopted == 0:
             seen.add("dropped")
-            note = f"按方向纪律未采纳（不设上限时 λ={raw:+.4f}）"
+            note = f"按方向纪律未采纳（两条界限都不设时 λ={raw:+.4f}）"
         elif abs(adopted) == config.max_view_tilt:
             seen.add("capped")
-            note = f"λ 达到单观点倾斜上限，取 {adopted:+.4f}（不设上限时为 {raw:+.4f}）"
+            note = f"λ 达到单观点倾斜上限，取 {adopted:+.4f}（两条界限都不设时为 {raw:+.4f}）"
         else:
             seen.add("solved again")
-            note = f"λ 由 {raw:+.4f} 变为 {adopted:+.4f}"
+            note = f"其他观点碰到上限或未被采纳后一起重解，λ 由 {raw:+.4f} 变为 {adopted:+.4f}"
         assert text.endswith(note), (view["view_id"], text)
     assert seen == {"dropped", "capped", "solved again"}, "默认情景应三种都有，否则这条测试查不到什么"
+
+
+def test_the_committee_says_only_what_the_figures_show(replay):
+    """逐句对账：到上限的观点后验确实没到目标，反号才写反号，冲突给的是风控之后的偏离。
+    原先一律写“判断比采纳量更强”，15 条反号的也这么写；冲突给的是风控之前的数，有 5 处连方向都反了。"""
+    record, order, sigma = replay
+    views = {v["view_id"]: v for v in record.bl_inputs["views"]}
+    prior = np.array([record.prior.w_strategic[a] for a in order])
+    posterior = record.prior.delta * sigma @ (prior + sum(v["lambda"] * _exposure(v, order) for v in views.values()))
+    base = universe.aggregate_to_buckets(record.prior.w_strategic)
+    challenges = build_committee_review(record)["challenges"]
+    for challenge in (c for c in challenges if c["kind"] == "capped"):
+        view, reply = views[challenge["refs"]["view_id"]], challenge["response"]["text"]
+        missing = (view["Q"] - _exposure(view, order) @ posterior) * np.sign(view["lambda"])
+        assert missing > -1e-5 and "还没到它的目标" in challenge["text"], challenge["id"]
+        assert f"两条界限都不设时它的 λ 是 {view['lambda_raw']:+.4f}" in reply
+        assert ("反号" in reply) is (view["lambda_raw"] * view["lambda"] < 0), challenge["id"]
+    for challenge in (c for c in challenges if c["kind"] == "conflict"):
+        bucket, reply = challenge["refs"]["bucket"], challenge["response"]["text"]
+        said = re.search(r"最终比底仓 ([+-][\d.]+) 个百分点(?:，其中风控投影 ([+-][\d.]+))?", reply)
+        assert float(said[1]) == pytest.approx((record.bucket_weights[bucket] - base[bucket]) * 100, abs=0.051)
+        clipped = record.attribution[bucket].get("guardrail", 0.0)
+        assert float(said[2] or 0) == pytest.approx(clipped * 100, abs=0.051), bucket
+        assert "-0.0" not in reply
+    assert {"capped", "conflict"} <= {c["kind"] for c in challenges}
 
 
 def test_a_segment_that_is_off_by_one_basis_point_is_not_reported_as_closed(monkeypatch, config):

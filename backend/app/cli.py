@@ -20,7 +20,7 @@ from rich.table import Table
 
 from .domain import universe
 from .domain.backtest import run_backtest
-from .domain.guardrails import InfeasibleConstraintsError
+from .domain.guardrails import InfeasibleConstraintsError, triggered_rules
 from .domain.labels import BUCKET_ZH, CLASS_ZH
 from .domain.market_data import DataError, trading_dates
 from .domain.pipeline import run_decision_cached
@@ -173,7 +173,7 @@ def _print_run_summary(record: DecisionRecord) -> None:
     metadata.add_row("scenario", record.scenario_id)
     metadata.add_row("as-of", record.asof)
     metadata.add_row("mode", record.mode)
-    metadata.add_row("风控触发", str(sum(action.triggered for action in record.guardrail_actions)))
+    metadata.add_row("风控触发", str(len(triggered_rules(record.guardrail_actions))))
     metadata.add_row("降级输入", str(len(record.degraded_inputs)))
     metadata.add_row("三层闭合", "通过" if all(
         abs(float(record.checks.get(key, 0.0)) - 1.0) <= 1e-6

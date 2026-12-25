@@ -52,6 +52,16 @@ def test_aggressive_pure_function_uses_only_the_hard_budget_boundary():
         aggressive_risk_perspective(0.01, 0.0)
 
 
+@pytest.mark.parametrize("target_vol", [0.012346, 0.0123456])
+def test_a_budget_used_to_the_last_digit_is_not_over_budget(target_vol):
+    """组合波动落库 5 位小数：目标填得更细时，舍入出来的零头不能说成“已超过波动预算”。"""
+    record = run_decision("recovery_2026", "2026-07-09", AllocationConfig(target_vol=target_vol))
+    assert next(a for a in record.guardrail_actions if a.rule.startswith("vol_budget_")).triggered
+    card = build_risk_perspectives(record)[0]
+    assert card["assessment"] == "at_budget" and card["value"] == 1.0
+    assert card["metrics"]["remaining_vol"] == 0 and "绝对余量 0.00%" in card["text"]
+
+
 def test_conservative_pure_function_preserves_headroom_binding_and_breach():
     refs = {"current": "target_weights.asset", "limit": "config.single_asset_cap"}
     room = conservative_risk_perspective(

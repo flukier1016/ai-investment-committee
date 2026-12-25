@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.domain.labels import CLASS_ZH
 from app.main import app
 from app.schemas.config import AllocationConfig
 
@@ -121,6 +122,27 @@ def test_weekly():
     assert len(data["signals"]) == 4
     assert "Risk Parity" in data["markdown"]
     assert "CTA" not in data["markdown"]
+    # 导出的纪要写中文大类名，不写 equity 这样的代号
+    for name in CLASS_ZH.values():
+        assert f"\n| {name} | " in data["markdown"], name
+    assert not re.search(r"\| (equity|bond|commodity|fx|cash) \|", data["markdown"])
+
+
+def test_pages_get_the_stored_numbers_not_a_rounded_copy():
+    """先舍到 0.01% 再按 0.1% 显示，等于舍入两次：同一个权重在两页上会差 0.1。"""
+    weekly = client.get("/api/weekly-report?scenario_id=recovery_2026").json()
+    bundle = client.get(f"/api/decisions/{weekly['decision_id']}").json()
+    prior = {b: parts["prior"] for b, parts in bundle["attribution"].items()}
+    signals = {s["method"]: s for s in bundle["signals_by_id"].values()}
+    for bucket, base in prior.items():
+        assert weekly["strategic_base"][bucket] == pytest.approx(base, abs=2e-6), bucket
+        assert signals["risk_parity"]["values"][bucket] == pytest.approx(base, abs=2e-6), bucket
+        if bucket in weekly["tactical_tilts"]:
+            tilt = bundle["bucket_weights"][bucket] - base
+            assert weekly["tactical_tilts"][bucket] == pytest.approx(tilt, abs=2e-6), bucket
+    assert signals["clock"]["confidence"] == signals["clock"]["values"]["probability"]
+    views = [v["confidence"] for v in bundle["bl_inputs"]["views"] if v["view_id"].startswith("view_tsmom_")]
+    assert signals["tsmom"]["confidence"] == pytest.approx(sum(views) / len(views), abs=1e-4)
 
 
 def test_spread_desk_isolated():
