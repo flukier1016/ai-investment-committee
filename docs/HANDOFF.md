@@ -111,6 +111,8 @@ scripts/generate_demo_data.py   固定种子合成数据（改动后必须重跑
   Chromium 版本要与 @playwright/test 匹配（`npx playwright install chromium`）。
 - **schema 演进**：DecisionRecord 加字段必须带默认值（旧 JSON 记录要能加载，
   有 roundtrip 测试）。
+- **本机用 Chrome 跑 e2e，测试全过却迟迟不退出**：Chrome 拉起的更新程序占住了错误输出，
+  Playwright 要等五分钟才强行结束。与代码无关，等它结束即可；CI 用自带的浏览器，不会遇到。
 
 ## 六、每次改动的交付门禁
 
@@ -170,7 +172,7 @@ scripts/generate_demo_data.py   固定种子合成数据（改动后必须重跑
 
 ## 八、当前状态快照（2026-12-25）
 
-- 后端 656 项通过、1 项跳过（Docker 冒烟，需 `RUN_DOCKER_SMOKE=1`）；e2e 73 项
+- 后端 717 项通过、1 项跳过（Docker 冒烟，需 `RUN_DOCKER_SMOKE=1`）；e2e 84 项
 - 已完成：九模块前端、三层溯源旗舰页、技术工作台计算流水线、日/夜主题、
   中英双语、决策-结果闭环账本（回测 54 期回填：TSMOM 50.4%、Clock 54.3%、
   ERP 51.4%、象限 56.6% 命中，月均相对等权 α +30.6bp）、委员会正反检验、类型化数据错误、
