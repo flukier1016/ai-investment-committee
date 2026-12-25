@@ -251,7 +251,7 @@ def test_no_trade_band_decides_every_rebalance(band):
     prices, dates = _prices(), trading_dates()
     dates = dates[dates <= asof][-len(report["history"]):]
     held: dict[str, float] = {}
-    trades = 0
+    trades, last_trade = 0, None
     for i, (day, row) in enumerate(zip(dates, report["history"], strict=True)):
         ideal = run_decision_cached("daily", day.date().isoformat(), config,
                                     mode="daily").target_weights
@@ -265,7 +265,9 @@ def test_no_trade_band_decides_every_rebalance(band):
         assert row["max_drift"] == round(drift, 5)
         assert row["rebalanced"] is (drift > band)
         if drift > band:
-            held, trades = dict(ideal), trades + 1
+            held, trades, last_trade = dict(ideal), trades + 1, row["date"]
     assert report["rebalance_count"] == trades
+    assert report["last_rebalance"] == last_trade, "窗口首日建仓不算调仓，没有调仓就是空"
+    assert last_trade is None if band == 0.10 else last_trade is not None
     assert report["held_weights"] == pytest.approx(held, abs=1e-6)
     assert trades > 0 if band == 0.0 else trades < len(dates) - 1

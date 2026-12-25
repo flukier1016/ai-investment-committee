@@ -23,6 +23,7 @@ export const dictA: Record<string, string> = {
   '最新决策批次': 'Latest Decision Batch',
   '组合事前波动': 'Ex-ante vol',
   '最近调仓': 'Last Rebalance',
+  '近 60 个交易日没有': 'None in 60 trading days',
   '今日已调仓': 'Rebalanced today',
   '今日未调仓': 'No trade today',
   '最大漂移': 'Max drift',

@@ -19,7 +19,7 @@ interface OverviewData {
   checks: DecisionChecks
   guardrail_actions: GuardrailAction[]
   risk: { portfolio_vol: number; target_vol: number; vol_budget_use: number }
-  rebalance: { last: string; rebalanced_today: boolean; max_drift: number; no_trade_band: number }
+  rebalance: { last: string | null; rebalanced_today: boolean; max_drift: number; no_trade_band: number }
   engine_runtime_ms: number
   views_count: number
   history_count: number
@@ -91,7 +91,7 @@ function KpiRow({ data }: { data: OverviewData }) {
   const { checks, risk, rebalance } = data
   const weightClosed = Math.abs(checks.weight_sum_assets - 1) < 1e-6
   const allClosed = weightClosed && checks.attribution_closure
-  const withinBand = rebalance.max_drift < rebalance.no_trade_band
+  const withinBand = rebalance.max_drift <= rebalance.no_trade_band
 
   return (
     <div className="page-grid grid-4">
@@ -118,7 +118,7 @@ function KpiRow({ data }: { data: OverviewData }) {
 
       <div className="app-card">
         <div className="kpi-label">{t('最近调仓')}</div>
-        <div className="kpi-value" style={{ fontSize: 18 }}>{fmtAsof(rebalance.last)}</div>
+        <div className="kpi-value" style={{ fontSize: 18 }}>{rebalance.last ? fmtAsof(rebalance.last) : t('近 60 个交易日没有')}</div>
         <div style={{ fontSize: 11.5, marginTop: 4 }}>
           {rebalance.rebalanced_today ? (
             <span style={{ fontWeight: 600, color: 'var(--teal)' }}>● {t('今日已调仓')}</span>
@@ -127,7 +127,7 @@ function KpiRow({ data }: { data: OverviewData }) {
           )}
         </div>
         <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
-          {t('最大漂移')} {fmtPct(rebalance.max_drift, 2)} {withinBand ? '<' : '≥'} {t('免动带')} {fmtPct(rebalance.no_trade_band, 1)}
+          {t('最大漂移')} {fmtPct(rebalance.max_drift, 2)} {withinBand ? '≤' : '>'} {t('免动带')} {fmtPct(rebalance.no_trade_band, 1)}
           {withinBand ? t('，无需交易') : t('，触发调仓')}
         </div>
       </div>

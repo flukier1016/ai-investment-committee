@@ -64,6 +64,28 @@ def test_holding_period_turnover_and_cost_match_an_independent_replay(config, ba
     assert nav[next_day] / nav[log[1]["date"]] == pytest.approx(held.iloc[1] - cost, abs=3e-5)
 
 
+def test_annualised_figures_follow_the_calendar(backtest):
+    """数据每年约 261 行，按 252 行一年折算会把等权 2023 年的 −11.42% 写成 −11.09%。"""
+    navs = {name: pd.Series(values, index=pd.to_datetime(backtest["dates"]))
+            for name, values in backtest["nav"].items()}
+    folds = {f["year"]: f for f in backtest["walk_forward"]["folds"]}
+    for year in (2023, 2024, 2025):  # 完整自然年：折收益就是当年收益，不再折算
+        for key, name in (("committee_ann", "committee"), ("bm_equal_ann", "bm_equal")):
+            nav = navs[name]
+            actual = nav.loc[:str(year)].iloc[-1] / nav.loc[:str(year - 1)].iloc[-1] - 1
+            assert folds[year][key] == pytest.approx(actual, abs=1.5e-4)
+    last, first = navs["committee"].index[-1], navs["committee"].index[0]
+    for row in backtest["metrics"]:
+        growth = navs[row["strategy"]].iloc[-1]
+        assert row["ann_return"] == pytest.approx(
+            growth ** (365.25 / (last - first).days) - 1, abs=1e-4)
+    # 不满一年的两端按日历天数折算
+    nav = navs["bm_equal"]
+    share = (last - pd.Timestamp(last.year, 1, 1)).days / 365
+    part = nav.iloc[-1] / nav.loc[:str(last.year - 1)].iloc[-1]
+    assert folds[last.year]["bm_equal_ann"] == pytest.approx(part ** (1 / share) - 1, abs=3e-4)
+
+
 def test_turnover_is_two_sided_and_first_build_is_free():
     assert _turnover({"a": 0.6, "b": 0.4}, None) == 0.0
     assert _turnover({"a": 0.6, "b": 0.4}, {"a": 0.5, "b": 0.5}) == pytest.approx(0.2)

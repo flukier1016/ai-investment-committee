@@ -160,7 +160,7 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetI
         </div>
         <div className="app-card">
           <div className="kpi-label">{t('最近一次调仓')}</div>
-          <div className="kpi-value">{fmtAsof(data.last_rebalance ?? '')}</div>
+          <div className="kpi-value">{data.last_rebalance ? fmtAsof(data.last_rebalance) : t('近 60 个交易日没有')}</div>
           <div style={subNote}>
             {t('目标频率')} {t(FREQ_ZH[data.rebalance_freq] ?? data.rebalance_freq)} · {t('免交易带触发')}
           </div>

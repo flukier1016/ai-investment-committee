@@ -40,7 +40,7 @@ def _compute(scenario_asof: str, config: AllocationConfig) -> dict:
     band = config.no_trade_band
 
     held: dict[str, float] | None = None
-    last_rebalance: str | None = None
+    last_rebalance: str | None = None  # 窗口内没有触发过调仓就是空，不拿建仓日冒充
     history: list[dict] = []
     latest_ideal: dict[str, float] = {}
     latest_decision_id = ""
@@ -52,8 +52,7 @@ def _compute(scenario_asof: str, config: AllocationConfig) -> dict:
         latest_decision_id = record.decision_id
         if held is None:
             held = dict(ideal)
-            last_rebalance = d.date().isoformat()
-            rebalanced = True
+            rebalanced = False
             max_drift = 0.0
         else:
             held = _drift_weights(prices, held, dates[i - 1], d)
@@ -88,7 +87,7 @@ def _compute(scenario_asof: str, config: AllocationConfig) -> dict:
         "max_drift": history[-1]["max_drift"],
         "rebalanced_today": history[-1]["rebalanced"],
         "last_rebalance": last_rebalance,
-        "rebalance_count": sum(1 for h in history[1:] if h["rebalanced"]),
+        "rebalance_count": sum(h["rebalanced"] for h in history),
         "latest_decision_id": latest_decision_id,
         "history": history,
         "note": f"最近 {len(history)} 个交易日 Demo 模拟：每日重算理想权重，桶级偏离超过免交易带 {band:.1%} 才调仓",

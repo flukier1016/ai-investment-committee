@@ -5,6 +5,7 @@
 
 口径：调仓日收盘定权重并按当日收盘价成交，下一交易日起计收益；净值从首个
 调仓日的 1.0 起算。数据末端不满一个调仓周期时不再调仓，因为没有持有期可评价。
+收益按日历时间年化，与一年有多少行数据无关；波动按 252 日年化，与事前波动同一口径。
 """
 
 from __future__ import annotations
@@ -80,11 +81,22 @@ def _benchmark_weights() -> dict[str, dict[str, float]]:
     }
 
 
+def _years(nav: pd.Series) -> float:
+    return (nav.index[-1] - nav.index[0]).days / 365.25
+
+
+def _year_share(year: int, nav: pd.Series) -> float:
+    """这一自然年里有多大比例落在回测区间内：完整年份恰为 1，折收益就是当年收益。"""
+    begin, finish = pd.Timestamp(year, 1, 1), pd.Timestamp(year + 1, 1, 1)
+    covered = min(nav.index[-1], finish) - max(nav.index[0], begin)
+    return covered.days / (finish - begin).days
+
+
 def _metrics(nav: pd.Series, cash_nav: pd.Series) -> dict:
     rets = nav.pct_change().dropna()
     if len(rets) < 20:
         return {}
-    years = len(rets) / 252
+    years = _years(nav)
     ann_return = float(nav.iloc[-1] ** (1 / years) - 1)
     ann_vol = float(rets.std(ddof=1) * np.sqrt(252))
     rf = float(cash_nav.iloc[-1] ** (1 / years) - 1)
@@ -175,8 +187,9 @@ def _compute(config: AllocationConfig) -> dict:
     for year, grp in committee.groupby(committee.index.year):
         eq = navs["bm_equal"].pct_change().dropna()
         eq_y = eq[eq.index.year == year]
-        c_ann = float((1 + grp).prod() ** (252 / len(grp)) - 1) if len(grp) > 20 else None
-        e_ann = float((1 + eq_y).prod() ** (252 / len(eq_y)) - 1) if len(eq_y) > 20 else None
+        share = _year_share(year, navs["committee"])
+        c_ann = float((1 + grp).prod() ** (1 / share) - 1) if len(grp) > 20 else None
+        e_ann = float((1 + eq_y).prod() ** (1 / share) - 1) if len(eq_y) > 20 else None
         if c_ann is not None and e_ann is not None:
             folds.append({"year": int(year), "committee_ann": round(c_ann, 4),
                           "bm_equal_ann": round(e_ann, 4),
@@ -192,7 +205,7 @@ def _compute(config: AllocationConfig) -> dict:
                 for name, nav in navs.items()},
         "drawdown": [round(float(v), 5) for v in drawdown],
         "metrics": list(metrics.values()),
-        "ann_turnover": round(float(np.sum(turnovers)) / max(len(committee) / 252, 1e-9), 3),
+        "ann_turnover": round(float(np.sum(turnovers)) / _years(navs["committee"]), 3),
         "avg_rebalance_turnover": round(weight_stability, 4),
         "cost_bps_per_side": config.cost_bps_per_side,
         "walk_forward": {"folds": folds,
