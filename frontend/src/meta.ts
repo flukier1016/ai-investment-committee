@@ -41,12 +41,12 @@ const PALETTE = {
   light: {
     teal: '#0b7668', cyan: '#176f9d', amber: '#8a5b06', slate: '#59666f', rose: '#a33f64',
     violet: '#6f63c8', cash: '#4f5964', green: '#247a54', red: '#b84c48', bl: '#405d88',
-    'method-risk-parity': '#16806b', 'method-clock': '#9f6500', muted: '#66706c', line: '#dde4db',
+    'method-risk-parity': '#16806b', 'method-clock': '#9f6500', muted: '#66706c', line: '#dde4db', paper: '#ffffff',
   },
   dark: {
     teal: '#3aa691', cyan: '#58aad8', amber: '#d3a049', slate: '#9aa8b4', rose: '#d97d9d',
     violet: '#a49af0', cash: '#aab4bf', green: '#4fb586', red: '#e2837d', bl: '#8ba9d6',
-    'method-risk-parity': '#35b294', 'method-clock': '#dfa945', muted: '#93a09a', line: '#29323b',
+    'method-risk-parity': '#35b294', 'method-clock': '#dfa945', muted: '#93a09a', line: '#29323b', paper: '#181f27',
   },
 } as const
 

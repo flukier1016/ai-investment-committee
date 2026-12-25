@@ -33,7 +33,7 @@ test('图表色值与两套主题的 CSS 变量逐个一致', () => {
   for (const [theme, block] of Object.entries(blocks)) {
     const palette = meta.match(new RegExp(`${theme}: \\{([^}]*)\\}`))![1]
     const colors = [...palette.matchAll(/'?([\w-]+)'?: '(#[0-9a-f]{6})'/g)]
-    expect(colors).toHaveLength(14)
+    expect(colors).toHaveLength(15)
     for (const [, name, hex] of colors) {
       expect(block, `${theme} 主题的 --${name} 与 meta.ts 不一致`).toMatch(new RegExp(`--${name}:\\s*${hex};`, 'i'))
     }
@@ -122,6 +122,28 @@ test('免交易带画在 1.5%，正好在 1% 和 2% 的中间', async ({ page })
   const [one, onePointFive, two] = [await lineY(0.01), await lineY(0.015), await lineY(0.02)]
   expect(one - two).toBeGreaterThan(20)
   expect(Math.abs(onePointFive - (one + two) / 2)).toBeLessThanOrEqual(1.5)
+})
+
+test('免交易带的文字不被曲线穿过', async ({ page }) => {
+  await page.goto('/daily')
+  const canvas = page.locator('.app-card canvas').first()
+  await expect(canvas).toBeVisible({ timeout: 45_000 })
+  let y = -1
+  await expect.poll(async () => {
+    const { rows } = await painted(canvas, lightColor('amber'))
+    y = rows.indexOf(Math.max(...rows))
+    return Math.max(...rows)
+  }).toBeGreaterThan(100)
+  // 文字在带的左端上方：先确认那里确实有字，再数里面有没有曲线的颜色
+  const count = (hex: string) => canvas.evaluate((node, { top, color }) => {
+    const { data } = (node as HTMLCanvasElement).getContext('2d')!.getImageData(62, top, 70, 14)
+    const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+    let hits = 0
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 60 && rgb.every((v, k) => Math.abs(data[i + k] - v) <= 40)) hits += 1
+    return hits
+  }, { top: y - 19, color: hex })
+  expect(await count(lightColor('amber'))).toBeGreaterThan(40)
+  expect(await count(lightColor('bl'))).toBe(0)
 })
 
 /** 落在画布最边上一圈像素里的笔画：有就说明文字或图形被画布边缘切掉了。 */

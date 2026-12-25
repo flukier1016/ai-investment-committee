@@ -122,7 +122,10 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
           silent: true,
           precision: 6, // 默认只留两位小数，1.5% 的带会画到 1% 的位置
           lineStyle: { color: solid.amber, type: 'dashed', width: 1.5 },
-          label: { formatter: `${t('免交易带')} ${fmtPct(band, 1)}`, color: solid.amber, position: 'insideStartTop' },
+          label: { // 垫一层卡片底色，曲线不从字上穿过
+            formatter: `${t('免交易带')} ${fmtPct(band, 1)}`, color: solid.amber, position: 'insideStartTop',
+            backgroundColor: solid.paper, padding: [2, 4],
+          },
           data: [{ yAxis: band }],
         },
       },
