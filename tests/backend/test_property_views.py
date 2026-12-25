@@ -211,6 +211,37 @@ def test_every_attribution_segment_is_that_views_own_push(replay):
         assert record.attribution[bucket].get("guardrail", 0.0) == pytest.approx(guardrail, abs=4e-5)
 
 
+def test_the_text_says_what_became_of_each_views_lambda(record, config):
+    """未采纳、到上限、一起重解各写各的，写出的两个数就是落库的 λ 和不设上限时的 λ。"""
+    seen = set()
+    for view in record.bl_inputs["views"]:
+        adopted, raw, text = view["lambda"], view["lambda_raw"], view["derivation"]
+        if adopted == 0:
+            seen.add("dropped")
+            note = f"按方向纪律未采纳（不设上限时 λ={raw:+.4f}）"
+        elif abs(adopted) == config.max_view_tilt:
+            seen.add("capped")
+            note = f"λ 达到单观点倾斜上限，取 {adopted:+.4f}（不设上限时为 {raw:+.4f}）"
+        else:
+            seen.add("solved again")
+            note = f"λ 由 {raw:+.4f} 变为 {adopted:+.4f}"
+        assert text.endswith(note), (view["view_id"], text)
+    assert seen == {"dropped", "capped", "solved again"}, "默认情景应三种都有，否则这条测试查不到什么"
+
+
+def test_a_segment_that_is_off_by_one_basis_point_is_not_reported_as_closed(monkeypatch, config):
+    """残差会并进最大的一段，页面上合计总是对的；算错了只能靠并入之前的残差看出来。"""
+    def shifted(*args):
+        result = run_bl(*args)
+        result.view_contribs[0][0] += 1e-4
+        return result
+
+    monkeypatch.setattr("app.domain.pipeline.run_bl", shifted)
+    checks = run_decision("recovery_2026", "2026-07-09", config).checks
+    assert checks["attribution_closure"] is False
+    assert checks["attribution_residual_max"] == pytest.approx(1e-4, rel=0.05)
+
+
 def test_posterior_and_volatility_are_rebuilt_from_the_stored_figures(replay):
     record, order, sigma = replay
     prior = np.array([record.prior.w_strategic[a] for a in order])

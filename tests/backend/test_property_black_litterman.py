@@ -121,6 +121,13 @@ def test_limits_are_solved_together_with_the_views_by_hand(cap, expected):
     assert result.lambdas == pytest.approx(expected, abs=1e-12)
 
 
+def test_a_solve_that_has_not_settled_is_an_error_not_an_answer(monkeypatch):
+    order, sigma, w, views, *_ = _random_case(1, k=4)
+    monkeypatch.setattr("app.domain.black_litterman.MAX_SWEEPS", 1)
+    with pytest.raises(np.linalg.LinAlgError, match="没有收敛"):
+        run_bl(w, sigma, views, order, DELTA, TAU, max_view_tilt=0.03)
+
+
 @pytest.mark.parametrize("seed", range(20))
 def test_direction_discipline_cap_and_budget_neutral_contributions(seed):
     order, sigma, w, views, pick, q, omega = _random_case(seed, k=4)
