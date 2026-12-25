@@ -197,6 +197,7 @@ def _index_row(path: Path) -> dict | None:
         row = {
             "decision_id": d["decision_id"], "asof": d["asof"],
             "scenario_id": d["scenario_id"], "created_at": d["created_at"],
+            "engine_version": d.get("engine_version", ""),
             "conclusion": d["conclusion"],
             "class_weights": d["class_weights"],
             "guardrails_triggered": sum(

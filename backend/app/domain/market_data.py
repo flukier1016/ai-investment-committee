@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import universe
+
 ROOT = Path(__file__).resolve().parents[3]
 DEMO = ROOT / "data" / "demo"
 
@@ -69,7 +71,8 @@ class MarketSlice:
     def content_hash(self, data_id: str) -> str:
         """该数据集 as-of 可见内容的完整摘要：改动任何一天的历史都会变，未来数据不影响。
 
-        只看内容不看名字：两个信号用不同名称引用同一份价格面板时，摘要相同。
+        只看内容不看名字：两个信号用不同名称引用同一份价格面板时，摘要相同。价格面板连同
+        每项资产归在哪个桶、哪个大类一起算：改了归类，权重就不是原来那份了。
         """
         dates, values, labels = self._visible(data_id)
         digest = hashlib.sha256("\n".join(labels).encode() + b"\0")
@@ -79,7 +82,9 @@ class MarketSlice:
 
     def _visible(self, data_id: str) -> tuple[pd.Index | pd.Series, pd.DataFrame, list[str]]:
         if data_id.startswith("px:"):
-            return self.prices.index, self.prices, list(self.prices.columns)
+            buckets, classes = universe.bucket_of(), universe.class_of_bucket()
+            return (self.prices.index, self.prices,
+                    [f"{a}/{(b := buckets.get(a))}/{classes.get(b)}" for a in self.prices.columns])
         if data_id in MACRO_COLUMNS:
             return (self.macro["publish_date"], self.macro[[MACRO_COLUMNS[data_id]]],
                     self.macro["month"].astype(str).tolist())

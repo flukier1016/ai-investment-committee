@@ -59,8 +59,11 @@ def current(decision_id: str) -> DecisionRecord | None:
 
 
 def _is_current(record: DecisionRecord) -> bool:
-    """记录用的引擎口径和输入数据，是否就是现在的。"""
-    if record.engine_version != ENGINE_VERSION:
+    """记录用的引擎口径和输入数据，是否就是现在的。
+
+    当时缺过输入的一律重算：缺的那份后来可能补上了，而编号不一定会变。
+    """
+    if record.engine_version != ENGINE_VERSION or record.degraded_inputs:
         return False
     try:
         slice_ = load_slice(record.asof[:10])

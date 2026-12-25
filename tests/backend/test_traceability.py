@@ -1,19 +1,21 @@
 """可追溯：页面上出现的每个决策编号都能打开，并且能回到输入数据和参数。"""
 
 import json
+from copy import deepcopy
 
 import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
 from app.cli import app as cli_app
+from app.domain import universe
 from app.domain.market_data import load_slice
 from app.domain.pipeline import decision_id_for, run_decision
 from app.domain.versioning import ENGINE_VERSION
 from app.main import app
 from app.schemas.config import AllocationConfig
 from app.services import outcomes, store
-from app.services.replay import load, replay
+from app.services.replay import current, load, replay
 
 client = TestClient(app)
 SCENARIOS = {"recovery_2026", "stagflation_2022"}
@@ -175,12 +177,48 @@ def test_engine_upgrade_replaces_records_and_ledger_entries(record_stagflation, 
     assert outcomes._load()["entries"][old.decision_id]["status"] == "resolved", "同一依据不重算"
 
 
-def test_overview_shows_the_stored_record(record, tmp_path, monkeypatch):
-    """总览和溯源读同一份落库记录：不能一页是落库的，另一页是刚算的。"""
+def test_every_page_shows_the_stored_record(record, tmp_path, monkeypatch):
+    """各页和溯源读同一份落库记录：不能一页是落库的，另一页是刚算的。"""
     monkeypatch.setattr(store, "RUNS", tmp_path)
     store.save(record.model_copy(update={"engine_runtime_ms": 12345.0}))
-    assert client.get("/api/overview").json()["engine_runtime_ms"] == 12345.0
-    assert client.get(f"/api/decisions/{record.decision_id}").json()["engine_runtime_ms"] == 12345.0
+    pages = [client.get(path).json() for path in
+             ("/api/overview", "/api/cockpit", f"/api/decisions/{record.decision_id}")]
+    pages += [client.get("/api/scenarios/compare").json()["base"], client.post("/api/decisions/run", json={}).json()]
+    assert [page["engine_runtime_ms"] for page in pages] == [12345.0] * 5
+    assert [row["engine_version"] for row in client.get("/api/decisions").json()
+            if row["decision_id"] == record.decision_id] == [ENGINE_VERSION]
+
+
+def test_moving_an_asset_to_another_bucket_outdates_stored_records(record, tmp_path, monkeypatch):
+    """资产改了归类，权重就不是原来那份了；编号和价格都没变，靠价格面板的内容摘要发现。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    store.save(record)
+    assert current(record.decision_id) == record
+    moved = deepcopy(universe.load_universe())
+    next(a for a in moved["assets"] if a["id"] == "aaa_cp_3y")["bucket"] = "foreign_bond"
+    monkeypatch.setattr(universe, "load_universe", lambda: moved)
+    assert current(record.decision_id) is None
+
+
+def test_a_record_made_while_an_input_was_missing_is_redone_when_it_arrives(tmp_path, monkeypatch, rewrite_demo_data):
+    """ERP 的历史当时没到齐、后来补上：最后一行没变，编号就不变，缺一路信号的旧结果不能一直用下去。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path / "runs")
+    whole = {}
+
+    def cut(frame):
+        whole["erp"] = frame
+        return frame.iloc[-30:]
+
+    rewrite_demo_data("erp_inputs.csv", cut)
+    before = client.post("/api/decisions/run", json={}).json()
+    assert [d["input"] for d in before["degraded_inputs"]] == ["erp"]
+    again = client.get(f"/api/decisions/{before['decision_id']}").json()
+    assert again["created_at"] == before["created_at"], "还缺着就仍是存下的那一份"
+    rewrite_demo_data("erp_inputs.csv", lambda _: whole["erp"])
+    opened = client.get(f"/api/decisions/{before['decision_id']}").json()
+    after = client.post("/api/decisions/run", json={}).json()
+    assert opened["degraded_inputs"] == after["degraded_inputs"] == []
+    assert opened["target_weights"] == after["target_weights"] != before["target_weights"]
 
 
 def test_superseded_records_are_bounded(record, tmp_path, monkeypatch):

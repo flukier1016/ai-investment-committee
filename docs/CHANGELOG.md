@@ -43,6 +43,13 @@
   `tests/backend/test_public_guard.py::test_writers_wait_for_another_process_to_finish`、
   `tests/backend/test_public_guard.py::test_what_a_killed_process_left_half_written_is_cleaned_up`。
 
+- **同一个编号不再有两套数字**：资产换了归类，或当时缺的输入后来补上，编号都可能不变，原先仍返回旧结果；现在
+  归类计入价格面板的内容摘要，缺过输入的记录打开时重算。驾驶舱和利差台也以落库的那份记录为准，决策清单
+  列出每份记录的引擎版本。
+  验收：`tests/backend/test_traceability.py::test_moving_an_asset_to_another_bucket_outdates_stored_records`、
+  `tests/backend/test_traceability.py::test_a_record_made_while_an_input_was_missing_is_redone_when_it_arrives`、
+  `tests/backend/test_traceability.py::test_every_page_shows_the_stored_record`。
+
 - **观点的上限和融合一起求解**：原先解出全部观点的推力之后再逐条截断，被截掉的观点留下一批用来抵消它的反向
   推力。滞胀情景里 Black-Litterman 判断中国股票该降 68 个基点，落库的后验却是升 15 个；把看空它的观点调高
   置信度，仓位反而从 0 加到 4.4%。现在上限和方向纪律写进同一个目标函数一起解，提高一条观点的置信度不会再

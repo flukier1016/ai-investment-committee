@@ -226,8 +226,7 @@ def decision_report(decision_id: str, request: Request) -> Response:
 def overview(scenario_id: str = "recovery_2026") -> dict:
     scenario = _scenario(scenario_id)
     config = AllocationConfig()
-    record = run_decision_cached(scenario_id, scenario["asof"], config)
-    record = _persist(store.save, record) or record
+    record = _default_decision(scenario)
     bundle = to_bundle(record)
     daily = run_daily(scenario["asof"], config)
     return {
@@ -262,7 +261,7 @@ def cockpit(scenario_id: str = "recovery_2026") -> dict:
     scenario = _scenario(scenario_id)
     config = AllocationConfig()
     asof = pd.Timestamp(scenario["asof"])
-    record = run_decision_cached(scenario_id, scenario["asof"], config)
+    record = _default_decision(scenario)
     slice_ = load_slice(scenario["asof"])
     prices = _prices()
     window = prices.loc[:asof]
@@ -351,8 +350,7 @@ def spread(scenario_id: str = "recovery_2026") -> dict:
     scenario = _scenario(scenario_id)
     report = store.derived(result_cache_key("spread", {"asof": scenario["asof"]}),
                            lambda: desk_report(scenario["asof"]))
-    config = AllocationConfig()
-    record = run_decision_cached(scenario_id, scenario["asof"], config)
+    record = _default_decision(scenario)
     report["core_guardrails"] = [a.model_dump() for a in record.guardrail_actions]
     report["core_class_weights"] = record.class_weights
     report["events"] = _events(scenario["asof"])
@@ -377,13 +375,8 @@ def outcomes_view(scenario_id: str = "recovery_2026", backfill: bool = False) ->
 
 @router.get("/scenarios/compare")
 def compare(base: str = "recovery_2026", other: str = "stagflation_2022") -> dict:
-    config = AllocationConfig()
-    res = {}
-    for key, sid in [("base", base), ("other", other)]:
-        sc = _scenario(sid)
-        record = run_decision_cached(sid, sc["asof"], config)
-        record = _persist(store.save, record) or record
-        res[key] = to_bundle(record)
+    res = {key: to_bundle(_default_decision(_scenario(sid)))
+           for key, sid in (("base", base), ("other", other))}
     diff = {b: round(res["base"]["bucket_weights"][b] - res["other"]["bucket_weights"][b], 6)
             for b in res["base"]["bucket_weights"]}
     return {**res, "bucket_diff": diff}
