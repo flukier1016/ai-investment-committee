@@ -3,25 +3,26 @@
 from __future__ import annotations
 
 import json
+import re
 from bisect import bisect_right
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from ..domain import universe
 from ..domain.backtest import run_backtest
 from ..domain.daily import run_daily
-from ..domain.guardrails import InfeasibleConstraintsError
-from ..domain.market_data import DataError, _prices, load_slice, trading_dates
+from ..domain.market_data import _prices, load_slice, trading_dates
 from ..domain.pipeline import run_decision_cached
 from ..domain.spread_desk import desk_report
 from ..schemas.config import AllocationConfig
-from ..services import store
+from ..schemas.decision import DecisionRecord
+from ..services import outcomes, store
 from ..services.bundle import to_bundle
-from ..services import outcomes
 from ..services.report import write_decision_report
 from ..services.weekly import build_weekly
 
@@ -52,9 +53,32 @@ def _legacy(name: str) -> dict:
 
 
 class RunRequest(BaseModel):
-    scenario_id: str = "recovery_2026"
+    scenario_id: str = Field(default="recovery_2026", max_length=64)
     config: AllocationConfig | None = None
     asof: str | None = None
+
+    @field_validator("asof")
+    @classmethod
+    def _calendar_date(cls, value: str | None) -> str | None:
+        """只收 YYYY-MM-DD：“now”“20260709”或带时区的写法会被解析成意料之外的时点。"""
+        if not value:
+            return None  # 留空沿用情景自己的 as-of
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise ValueError("as-of 必须是 YYYY-MM-DD")
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError as exc:
+            raise ValueError("as-of 不是有效日历日期") from exc
+
+
+def _record(decision_id: str) -> DecisionRecord:
+    try:
+        record = store.get(decision_id)
+    except (ValidationError, UnicodeError) as exc:
+        raise HTTPException(500, "决策记录文件损坏，无法解析") from exc
+    if record is None:
+        raise HTTPException(404, "决策记录不存在")
+    return record
 
 
 @router.get("/health")
@@ -96,15 +120,9 @@ def run(req: RunRequest) -> dict:
     asof = req.asof or scenario["asof"]
     if pd.Timestamp(asof) > trading_dates()[-1]:
         raise HTTPException(400, "as-of 超出数据范围")
-    try:
-        record = run_decision_cached(req.scenario_id, asof, config)
-    except DataError as exc:  # 核心输入缺失/历史不足：客户端可修正的输入问题
-        raise HTTPException(400, detail={"error_type": type(exc).__name__, "message": str(exc)}) from exc
-    except InfeasibleConstraintsError as exc:  # 约束集不自洽：配置问题
-        raise HTTPException(400, detail={"error_type": "InfeasibleConstraints", "message": str(exc)}) from exc
     # 不可变记录已存在时，以落库版本为准；避免 schema 演进后
     # 同一 decision_id 的 POST 新内存结果与随后 GET 旧记录不一致。
-    record = store.save(record)
+    record = store.save(run_decision_cached(req.scenario_id, asof, config))
     outcomes.store_pending(record)
     outcomes.resolve_pending()
     return to_bundle(record)
@@ -117,27 +135,18 @@ def decisions() -> list[dict]:
 
 @router.get("/decisions/{decision_id}")
 def decision(decision_id: str) -> dict:
-    record = store.get(decision_id)
-    if record is None:
-        raise HTTPException(404, "决策记录不存在")
-    return to_bundle(record)
+    return to_bundle(_record(decision_id))
 
 
 @router.get("/decisions/{decision_id}/record")
 def decision_record(decision_id: str) -> dict:
-    record = store.get(decision_id)
-    if record is None:
-        raise HTTPException(404, "决策记录不存在")
-    return json.loads(record.model_dump_json())
+    return json.loads(_record(decision_id).model_dump_json())
 
 
 @router.get("/decisions/{decision_id}/report")
 def decision_report(decision_id: str) -> Response:
-    record = store.get(decision_id)
-    if record is None:
-        raise HTTPException(404, "决策记录不存在")
     return Response(
-        content=write_decision_report(record),
+        content=write_decision_report(_record(decision_id)),
         media_type="text/markdown",
     )
 
@@ -245,8 +254,7 @@ def cockpit(scenario_id: str = "recovery_2026") -> dict:
 
 @router.post("/backtest/run")
 def backtest(req: RunRequest) -> dict:
-    config = req.config or AllocationConfig()
-    return run_backtest(config)
+    return run_backtest(req.config or AllocationConfig())
 
 
 @router.get("/daily")

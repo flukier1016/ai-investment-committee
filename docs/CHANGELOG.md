@@ -18,6 +18,16 @@
 
 ## 未发布
 
+- **接口输入校验**：as-of 只收 `YYYY-MM-DD`，“now”“20260709”、带时区或不存在的日期返回
+  422（原先有的 500，有的被解析成别的时点）；参数里的 NaN 和无穷、超出上限的本金、
+  成本、协方差窗口和风险厌恶系数返回 422，响应不再回显原始输入。敞口上限里写错的
+  资产名原先被悄悄忽略，现在报错；填 0 表示剔除，不再让投委会评审崩溃。约束互相
+  矛盾时回测也返回说明清楚的 400；不是决策编号的路径一律 404。
+  验收：`tests/backend/test_request_validation.py::test_only_calendar_dates_are_accepted_as_asof`、
+  `tests/backend/test_request_validation.py::test_non_finite_numbers_are_refused_with_valid_json`、
+  `tests/backend/test_request_validation.py::test_zero_cap_removes_the_asset_and_the_review_still_works`、
+  `tests/backend/test_request_validation.py::test_ids_that_are_not_decisions_are_not_found`。
+
 - **接口样例可重新导出并防过期**：新增 `scripts/export_api_samples.py`，从空存储开始
   按固定顺序调用真实接口，重写 `docs/api_samples/` 全部 12 份样例；耗时、创建时间和
   代码版本写成固定值，口径不变时重复导出没有差异。原样例自 7 月起缺少周报立场、

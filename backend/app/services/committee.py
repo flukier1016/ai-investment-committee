@@ -160,6 +160,8 @@ def _tightest_upper_limit(record: DecisionRecord,
         # 默认现金技术 cap=100% 不参与“最近配置上限”；显式金额 cap 生效时仍须纳入。
         if asset_id == "cash" and (risk_cap is None or risk_cap >= base_cap):
             continue
+        if cap <= 0:  # 上限填 0 表示剔除该资产，没有“余量”可言
+            continue
         limit_ref = (f"config.risk_caps_wan.{asset_id}"
                      if risk_cap is not None and risk_cap < base_cap
                      else "config.single_asset_cap")
@@ -194,7 +196,8 @@ def _tightest_upper_limit(record: DecisionRecord,
 
 def build_risk_perspectives(record: DecisionRecord) -> list[dict]:
     """从不可变记录派生固定顺序的三张风控视角卡，不改记录或裁决。"""
-    config = AllocationConfig.model_validate(record.config)
+    # 落库配置在写入时已经校验过；按当前规则重新校验会让规则收紧前的旧记录打不开
+    config = AllocationConfig.model_construct(**record.config)
     limit = _tightest_upper_limit(record, config)
     # 换手代理与桶级偏离必须只由落库的 6 位小数权重派生。优化器（Risk Parity ERC /
     # CVXPY 投影）全精度输出在不同 runner 硬件上有 ±1e-7 差异；这些代理是近似相等

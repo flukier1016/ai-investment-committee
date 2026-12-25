@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import uuid
 from pathlib import Path
 
@@ -17,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[3]
 RUNS = ROOT / "data" / "runs"
 # 存储上限：公网演示时防止有人换着参数反复运行把磁盘写满；超出后淘汰最早写入的记录
 MAX_RECORDS = int(os.getenv("AIC_MAX_DECISION_RECORDS", "1000"))
+# 编号直接拼进文件名：只放行自己生成的格式，长度留足又不超过文件系统上限
+DECISION_ID = re.compile(r"dec_[A-Za-z0-9_-]{1,120}")
 
 
 def _path(decision_id: str) -> Path:
@@ -51,6 +54,8 @@ def _evict_oldest() -> None:
 
 
 def get(decision_id: str) -> DecisionRecord | None:
+    if not DECISION_ID.fullmatch(decision_id):
+        return None
     path = _path(decision_id)
     if not path.exists():
         return None

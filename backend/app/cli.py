@@ -40,7 +40,6 @@ app = typer.Typer(
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS_PATH = ROOT / "data" / "demo" / "scenarios.json"
-DECISION_ID_PATTERN = re.compile(r"^dec_[A-Za-z0-9_-]+$")
 
 METHOD_NAMES = {
     "risk_parity": "Risk Parity",
@@ -107,7 +106,7 @@ def _validate_asof(value: str) -> str:
 
 
 def _validate_decision_id(decision_id: str) -> str:
-    if not DECISION_ID_PATTERN.fullmatch(decision_id):
+    if not store.DECISION_ID.fullmatch(decision_id):
         _fail("decision_id 格式非法")
     return decision_id
 

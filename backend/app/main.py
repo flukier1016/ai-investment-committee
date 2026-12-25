@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -17,6 +18,8 @@ from starlette.types import Scope
 
 from .api.guard import client_id, compute_gate
 from .api.routes import router
+from .domain.guardrails import InfeasibleConstraintsError
+from .domain.market_data import DataError
 
 
 class SPAStaticFiles(StaticFiles):
@@ -53,6 +56,27 @@ app.add_middleware(
 app.include_router(router)
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """只回位置和原因，不回显原始输入：输入可能是 NaN（无法写进 JSON）或整段大文本。"""
+    detail = [{"loc": e["loc"], "msg": e["msg"].removeprefix("Value error, "), "type": e["type"]}
+              for e in exc.errors()[:20]]
+    return JSONResponse({"detail": detail}, status_code=422)
+
+
+def _typed_error(status: int, error_type: str, headers: dict[str, str] | None = None):
+    async def respond(_: Request, exc: Exception) -> JSONResponse:
+        name = error_type or type(exc).__name__
+        return JSONResponse({"detail": {"error_type": name, "message": str(exc)}},
+                            status_code=status, headers=headers)
+    return respond
+
+
+# 引擎的类型化错误：调用方改输入或参数就能解决的回 4xx，不冒充服务故障
+app.add_exception_handler(DataError, _typed_error(400, ""))  # 用具体子类名：无数据、历史不足等
+app.add_exception_handler(InfeasibleConstraintsError, _typed_error(400, "InfeasibleConstraints"))
+
+
 @app.middleware("http")
 async def limit_compute_posts(request: Request, call_next):
     """计算类 POST（决策运行、回测）限流：公网演示时防止被反复触发占满算力。"""
@@ -61,6 +85,7 @@ async def limit_compute_posts(request: Request, call_next):
         if why:
             return JSONResponse({"detail": why}, status_code=429, headers={"Retry-After": "60"})
     return await call_next(request)
+
 
 _dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 if _dist.exists():
