@@ -1,4 +1,5 @@
 import { tf } from './prefs'
+import { store, stored } from './storage'
 import type { AllocationConfig, AssetOption, DecisionTraceBundle, Scenario } from './types'
 
 /** Pydantic 自带的校验原因是英文，中文界面按类型换成中文；自定义校验（value_error）的原因本来就是中文。 */
@@ -59,11 +60,11 @@ const post = <T>(url: string, body: unknown) => request<T>(url, {
 const SCENARIO_KEY = 'ai_committee_scenario_v1'
 
 export function savedScenario(): string {
-  return localStorage.getItem(SCENARIO_KEY) ?? 'recovery_2026'
+  return stored(SCENARIO_KEY) ?? 'recovery_2026'
 }
 
 export function saveScenario(id: string): void {
-  localStorage.setItem(SCENARIO_KEY, id)
+  store(SCENARIO_KEY, id)
 }
 
 export const api = {
@@ -71,9 +72,7 @@ export const api = {
   configDefaults: () => get<{ config: AllocationConfig; personality: Record<string, unknown>; note: string }>('/api/config/defaults'),
   runDecision: (scenario_id: string, config?: Partial<AllocationConfig> | null) =>
     post<DecisionTraceBundle>('/api/decisions/run', { scenario_id, config: config ?? undefined }),
-  decisions: () => get<Array<Record<string, unknown>>>('/api/decisions'),
   decision: (id: string) => get<DecisionTraceBundle>(`/api/decisions/${encodeURIComponent(id)}`),
-  decisionRecord: (id: string) => get<Record<string, unknown>>(`/api/decisions/${id}/record`),
   overview: (scenario: string) => get<Record<string, any>>(`/api/overview?scenario_id=${scenario}`),
   cockpit: (scenario: string) => get<Record<string, any>>(`/api/cockpit?scenario_id=${scenario}`),
   backtest: (config?: Partial<AllocationConfig> | null) =>

@@ -1,17 +1,21 @@
-import { lazy } from 'react'
+import { lazy, type ComponentType } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { PageNotDownloaded } from './components/ErrorBoundary'
 import Layout from './components/Layout'
 import TracePage from './pages/TracePage'
 
-// 主页面直接打包；其余页面和图表库在打开时才下载
-const OverviewPage = lazy(() => import('./pages/OverviewPage'))
-const ConfigPage = lazy(() => import('./pages/ConfigPage'))
-const CockpitPage = lazy(() => import('./pages/CockpitPage'))
-const ScenariosPage = lazy(() => import('./pages/ScenariosPage'))
-const BacktestPage = lazy(() => import('./pages/BacktestPage'))
-const DailyPage = lazy(() => import('./pages/DailyPage'))
-const WeeklyPage = lazy(() => import('./pages/WeeklyPage'))
-const SpreadDeskPage = lazy(() => import('./pages/SpreadDeskPage'))
+// 主页面直接打包；其余页面和图表库在打开时才下载。没下到多半是断网，或网站更新后旧文件已不在
+const onDemand = (load: () => Promise<{ default: ComponentType }>) =>
+  lazy(() => load().catch(() => { throw new PageNotDownloaded() }))
+
+const OverviewPage = onDemand(() => import('./pages/OverviewPage'))
+const ConfigPage = onDemand(() => import('./pages/ConfigPage'))
+const CockpitPage = onDemand(() => import('./pages/CockpitPage'))
+const ScenariosPage = onDemand(() => import('./pages/ScenariosPage'))
+const BacktestPage = onDemand(() => import('./pages/BacktestPage'))
+const DailyPage = onDemand(() => import('./pages/DailyPage'))
+const WeeklyPage = onDemand(() => import('./pages/WeeklyPage'))
+const SpreadDeskPage = onDemand(() => import('./pages/SpreadDeskPage'))
 
 export default function App() {
   return (

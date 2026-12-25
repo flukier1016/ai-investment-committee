@@ -33,6 +33,11 @@
   `tests/backend/test_property_views.py::test_tau_cancels_out_of_the_weights`、
   `tests/backend/test_property_constraints.py::test_group_limits_are_enforced_by_the_projection_not_by_rounding`。
 
+- **网站更新后，还开着的旧页面也走得下去**：页面改成打开时才下载之后，网站一更新，开着的旧页面再点别的页会一直
+  报错；现在说明原因，点“重新加载”就好。浏览器禁用站点存储时原先整页空白，现在照常打开。
+  验收：`frontend/e2e/navigation.spec.ts::页面文件没下到时说明原因，重新加载就能打开`、
+  `frontend/e2e/navigation.spec.ts::浏览器禁用站点存储时照常打开，语言仍能切换`。
+
 - **周末的决策不再倒回周五买入**：宏观数据常在周末公布，用它做的决策在结果账本里却从上周五收盘起算
   收益；现在按下一个交易日的收盘建仓。持有期内的行情后来修订了，已解算的结果也跟着重算。
   验收：`tests/backend/test_outcomes_committee.py::test_weekend_decision_is_bought_at_the_next_close`、

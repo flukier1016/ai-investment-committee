@@ -1,3 +1,4 @@
+import { store, stored } from './storage'
 import type { AllocationConfig } from './types'
 
 /** 每个数字的可填范围。上限与后端 AllocationConfig 相同，tests/backend/test_api.py 逐个核对；
@@ -41,7 +42,7 @@ const usable = (field: string, value: unknown): boolean => {
 export function savedConfig(): Partial<AllocationConfig> | null {
   let saved: unknown
   try {
-    saved = JSON.parse(localStorage.getItem(CONFIG_KEY) ?? 'null')
+    saved = JSON.parse(stored(CONFIG_KEY) ?? 'null')
   } catch {
     return null
   }
@@ -51,6 +52,5 @@ export function savedConfig(): Partial<AllocationConfig> | null {
 }
 
 export function saveConfig(config: AllocationConfig | null): void {
-  if (config === null) localStorage.removeItem(CONFIG_KEY)
-  else localStorage.setItem(CONFIG_KEY, JSON.stringify(config))
+  store(CONFIG_KEY, config && JSON.stringify(config))
 }

@@ -7,6 +7,7 @@ import { dictCore } from './i18n/dict-core'
 import { dictA } from './i18n/dict-a'
 import { dictB } from './i18n/dict-b'
 import { assetNames, dictData } from './i18n/dict-data'
+import { store, stored } from './storage'
 
 export type Theme = 'light' | 'dark'
 export type Lang = 'zh' | 'en'
@@ -18,7 +19,7 @@ const dict: Record<string, string> = { ...dictCore, ...dictA, ...dictB, ...dictD
 
 // 模块级当前语言：让 t()/格式化器可以在任意位置使用；
 // Provider 切换语言时更新它并触发整棵树重渲染，读取值总是最新。
-let langNow: Lang = (localStorage.getItem(LANG_KEY) as Lang) ?? 'zh'
+let langNow: Lang = stored(LANG_KEY) === 'en' ? 'en' : 'zh'
 
 // 组合词前缀（桶、大类、资产名），用于翻译引擎拼出来的标签，如「中国股票趋势转强」「沪铜明细资产上限」
 const COMPOSITE_PREFIXES = ['中国股票', '外国股票', '中国债券', '外国债券', '商品', '外汇', '现金', '权益', '债券',
@@ -42,10 +43,6 @@ export function tf(zh: string, en: string): string {
   return langNow === 'en' ? en : zh
 }
 
-export function currentLang(): Lang {
-  return langNow
-}
-
 interface Prefs {
   theme: Theme
   lang: Lang
@@ -56,7 +53,7 @@ interface Prefs {
 const Ctx = createContext<Prefs>({ theme: 'light', lang: 'zh', toggleTheme: () => {}, toggleLang: () => {} })
 
 function initialTheme(): Theme {
-  const saved = localStorage.getItem(THEME_KEY) as Theme | null
+  const saved = stored(THEME_KEY)
   if (saved === 'light' || saved === 'dark') return saved
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
@@ -71,13 +68,13 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     document.documentElement.style.colorScheme = theme
-    localStorage.setItem(THEME_KEY, theme)
+    store(THEME_KEY, theme)
   }, [theme])
 
   useEffect(() => {
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN'
     document.title = tf('智策 AI投委会 · 五方法三层', 'AI Investment Committee · Five Methods, Three Layers')
-    localStorage.setItem(LANG_KEY, lang)
+    store(LANG_KEY, lang)
   }, [lang])
 
   return (

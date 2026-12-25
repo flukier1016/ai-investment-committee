@@ -136,6 +136,30 @@ test('不认识的网址回到决策溯源', async ({ page }) => {
   await expect(page.locator('.app-nav')).toBeVisible()
 })
 
+test('页面文件没下到时说明原因，重新加载就能打开', async ({ page }) => {
+  let missing = true  // 网站更新后，还开着的旧页面会去要已经不在的文件
+  await page.route(/\/CockpitPage[^/]*\.(js|tsx)/, (route) => (missing ? route.fulfill({ status: 404 }) : route.continue()))
+  await page.goto('/trace')
+  await page.locator('.app-nav a', { hasText: '组合驾驶舱' }).click()
+  const error = page.locator('.error-block')
+  await expect(error).toContainText('没有下载下来', { timeout: 45_000 })
+  missing = false
+  await error.getByRole('button', { name: '重新加载' }).click()
+  await expect(page.locator('.app-card').first()).toBeVisible({ timeout: 45_000 })
+})
+
+test('浏览器禁用站点存储时照常打开，语言仍能切换', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {
+    get() { throw new DOMException('The operation is insecure.', 'SecurityError') },
+  }))
+  await page.goto('/overview')
+  await expect(page.locator('.app-card').first()).toBeVisible({ timeout: 45_000 })
+  await page.locator('.scenario-picker select').selectOption('stagflation_2022')
+  await expect(page.getByText('2022年10月14日').first()).toBeVisible({ timeout: 45_000 })
+  await page.locator('.pref-btn').nth(1).click()
+  await expect(page.locator('.page-head h2')).toHaveText('Overview')
+})
+
 test('配置页可以逐字输入数字，离开时才拉回边界', async ({ page }) => {
   await page.goto('/config')
   const days = page.getByLabel('协方差窗口（交易日）')
