@@ -1,6 +1,8 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { Suspense } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useScenario } from '../scenario'
-import { t, usePrefs } from '../prefs'
+import { t, tf, usePrefs } from '../prefs'
+import ErrorBoundary from './ErrorBoundary'
 
 const NAV = [
   { path: '/overview', label: '总览', index: '01' },
@@ -31,6 +33,7 @@ export function ScenarioPicker() {
 
 export default function Layout() {
   const { theme, lang, toggleTheme, toggleLang } = usePrefs()
+  const { pathname } = useLocation()
   return (
     <div className="app-shell">
       <nav className="app-nav">
@@ -65,7 +68,11 @@ export default function Layout() {
         ))}
       </nav>
       <main className="app-main">
-        <Outlet />
+        <ErrorBoundary key={pathname}>
+          <Suspense fallback={<div className="loading-block">{tf('正在打开页面…', 'Opening the page…')}</div>}>
+            <Outlet />
+          </Suspense>
+        </ErrorBoundary>
       </main>
     </div>
   )

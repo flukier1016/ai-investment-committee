@@ -35,31 +35,29 @@ export const VIEW_TYPE_ZH: Record<string, string> = {
   risk_budget: '风险预算', direction: '趋势方向', regime: '宏观象限', percentile: '估值分位', abstain: '弃权',
 }
 
-// ECharts 用的实色（与 CSS 变量同值）
-export const SOLID: Record<string, string> = {
-  teal: '#0b7668', cyan: '#176f9d', amber: '#8a5b06', slate: '#59666f',
-  rose: '#a33f64', violet: '#6f63c8', cash: '#4f5964', green: '#247a54', red: '#b84c48',
-  methodRiskParity: '#16806b', methodCta: '#247da8', methodClock: '#9f6500',
-  methodErp: '#aa4168', bl: '#405d88', muted: '#66706c', line: '#dde4db',
-}
-export const BUCKET_SOLID: Record<string, string> = {
-  cn_equity: '#0b7668', foreign_equity: '#176f9d', cn_bond: '#8a5b06',
-  foreign_bond: '#59666f', commodity: '#a33f64', fx: '#6f63c8', cash: '#4f5964',
-}
-export const METHOD_SOLID: Record<string, string> = {
-  risk_parity: '#16806b', tsmom: '#247da8', clock: '#9f6500', erp: '#aa4168', black_litterman: '#405d88',
-}
-
-// ECharts 网格线/轴标签的随主题取值：echarts 渲染到 canvas，读不到 CSS 变量，
-// 这里镜像 mock.css 的 --line / --muted 双主题 token；改 token 时必须同步。
-// 目的：暗色主题不再被写死的亮色网格线（旧 #dde4db）刺穿。
-const CHART_THEME = {
-  light: { grid: '#dde4db', axisLabel: '#66706c' },
-  dark: { grid: '#29323b', axisLabel: '#93a09a' },
+// ECharts 画在 canvas 上，读不到 CSS 变量：这里镜像 styles/mock.css 两套主题的同名变量。
+// e2e/chart-palette.spec.ts 逐个核对，只改一边会失败。
+const PALETTE = {
+  light: {
+    teal: '#0b7668', cyan: '#176f9d', amber: '#8a5b06', slate: '#59666f', rose: '#a33f64',
+    violet: '#6f63c8', cash: '#4f5964', green: '#247a54', red: '#b84c48', bl: '#405d88',
+    'method-risk-parity': '#16806b', 'method-clock': '#9f6500', muted: '#66706c', line: '#dde4db',
+  },
+  dark: {
+    teal: '#3aa691', cyan: '#58aad8', amber: '#d3a049', slate: '#9aa8b4', rose: '#d97d9d',
+    violet: '#a49af0', cash: '#aab4bf', green: '#4fb586', red: '#e2837d', bl: '#8ba9d6',
+    'method-risk-parity': '#35b294', 'method-clock': '#dfa945', muted: '#93a09a', line: '#29323b',
+  },
 } as const
 
-export function chartTheme(theme: Theme): { grid: string; axisLabel: string } {
-  return CHART_THEME[theme]
+export type PaletteColor = keyof typeof PALETTE.light
+
+/** 图表随主题取色：solid 按变量名，bucket 按资产桶。 */
+export function chartTheme(theme: Theme) {
+  const solid: Record<PaletteColor, string> = PALETTE[theme]
+  const bucket = Object.fromEntries(Object.entries(BUCKET_META)
+    .map(([id, meta]) => [id, solid[meta.color.slice('var(--'.length, -1) as PaletteColor]]))
+  return { grid: solid.line, axisLabel: solid.muted, solid, bucket }
 }
 
 import { tf, type Theme } from './prefs'

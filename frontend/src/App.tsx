@@ -1,14 +1,17 @@
+import { lazy } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
-import OverviewPage from './pages/OverviewPage'
-import ConfigPage from './pages/ConfigPage'
 import TracePage from './pages/TracePage'
-import CockpitPage from './pages/CockpitPage'
-import ScenariosPage from './pages/ScenariosPage'
-import BacktestPage from './pages/BacktestPage'
-import DailyPage from './pages/DailyPage'
-import WeeklyPage from './pages/WeeklyPage'
-import SpreadDeskPage from './pages/SpreadDeskPage'
+
+// 主页面直接打包；其余页面和图表库在打开时才下载
+const OverviewPage = lazy(() => import('./pages/OverviewPage'))
+const ConfigPage = lazy(() => import('./pages/ConfigPage'))
+const CockpitPage = lazy(() => import('./pages/CockpitPage'))
+const ScenariosPage = lazy(() => import('./pages/ScenariosPage'))
+const BacktestPage = lazy(() => import('./pages/BacktestPage'))
+const DailyPage = lazy(() => import('./pages/DailyPage'))
+const WeeklyPage = lazy(() => import('./pages/WeeklyPage'))
+const SpreadDeskPage = lazy(() => import('./pages/SpreadDeskPage'))
 
 export default function App() {
   return (

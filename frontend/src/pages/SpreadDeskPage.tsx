@@ -3,7 +3,7 @@ import { api } from '../api'
 import Chart from '../components/Chart'
 import { ScenarioPicker } from '../components/Layout'
 import { useScenario } from '../scenario'
-import { CLASS_META, CLASS_ORDER, SOLID, chartTheme, fmtAsof, fmtPct, fmtSignedPct } from '../meta'
+import { CLASS_META, CLASS_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 
 // ---- 本页局部类型（字段以 docs/api_samples/spread_desk.json 为准） ----
@@ -126,6 +126,7 @@ const fmtBps = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} ${tf('基点'
 
 export default function SpreadDeskPage() {
   const { theme } = usePrefs()  // 订阅语言/主题切换以触发重渲染
+  const { axisLabel, grid, solid } = chartTheme(theme)
   const { scenarioId } = useScenario()
   const [data, setData] = useState<DeskData | null>(null)
   const [err, setErr] = useState<Error | null>(null)
@@ -276,6 +277,7 @@ export default function SpreadDeskPage() {
             <div className="app-card">
               <h3>{t('策略记分牌')}<span className="kpi-label" style={{ fontWeight: 400 }}>{t('按近两年 Sharpe 排序')}</span></h3>
               <Chart
+                label={t('策略记分牌')}
                 height={230}
                 option={{
                   grid: { left: 118, right: 48, top: 8, bottom: 26 },
@@ -289,14 +291,14 @@ export default function SpreadDeskPage() {
                   },
                   xAxis: {
                     type: 'value',
-                    axisLabel: { color: chartTheme(theme).axisLabel, fontSize: 10.5 },
-                    splitLine: { lineStyle: { color: chartTheme(theme).grid } },
+                    axisLabel: { color: axisLabel, fontSize: 10.5 },
+                    splitLine: { lineStyle: { color: grid } },
                   },
                   yAxis: {
                     type: 'category',
                     inverse: true,
                     data: [...data.scoreboard].sort((a, b) => b.sharpe - a.sharpe).map((r) => t(r.name)),
-                    axisLabel: { color: chartTheme(theme).axisLabel, fontSize: 11 },
+                    axisLabel: { color: axisLabel, fontSize: 11 },
                   },
                   series: [{
                     type: 'bar',
@@ -304,13 +306,13 @@ export default function SpreadDeskPage() {
                     // 红涨绿跌：正 Sharpe 记红、负 Sharpe 记绿，与本页收益列和全站方向一致
                     data: [...data.scoreboard].sort((a, b) => b.sharpe - a.sharpe).map((r) => ({
                       value: r.sharpe,
-                      itemStyle: { color: r.sharpe >= 0 ? SOLID.red : SOLID.green, borderRadius: 3 },
+                      itemStyle: { color: r.sharpe >= 0 ? solid.red : solid.green, borderRadius: 3 },
                     })),
                     label: {
                       show: true,
                       position: 'right',
                       fontSize: 10.5,
-                      color: chartTheme(theme).axisLabel,
+                      color: axisLabel,
                       formatter: (p: any) => Number(p.value).toFixed(2),
                     },
                   }],
@@ -321,6 +323,7 @@ export default function SpreadDeskPage() {
             <div className="app-card">
               <h3>{t('叠加账本')}</h3>
               <Chart
+                label={t('叠加账本')}
                 height={170}
                 option={{
                   grid: { left: 44, right: 14, top: 10, bottom: 24 },
@@ -328,21 +331,21 @@ export default function SpreadDeskPage() {
                   xAxis: {
                     type: 'category',
                     data: data.overlay_ledger.dates,
-                    axisLabel: { color: chartTheme(theme).axisLabel, fontSize: 10 },
+                    axisLabel: { color: axisLabel, fontSize: 10 },
                   },
                   yAxis: {
                     type: 'value',
                     scale: true,
-                    axisLabel: { color: chartTheme(theme).axisLabel, fontSize: 10.5 },
-                    splitLine: { lineStyle: { color: chartTheme(theme).grid } },
+                    axisLabel: { color: axisLabel, fontSize: 10.5 },
+                    splitLine: { lineStyle: { color: grid } },
                   },
                   series: [{
                     name: t('叠加净值'),
                     type: 'line',
                     data: data.overlay_ledger.nav,
                     showSymbol: false,
-                    lineStyle: { width: 1.6, color: SOLID.bl },
-                    itemStyle: { color: SOLID.bl },
+                    lineStyle: { width: 1.6, color: solid.bl },
+                    itemStyle: { color: solid.bl },
                   }],
                 }}
               />

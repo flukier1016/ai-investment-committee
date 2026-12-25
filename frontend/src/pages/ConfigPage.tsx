@@ -122,9 +122,12 @@ const btnStyle: CSSProperties = {
 const primaryBtnStyle: CSSProperties = {
   ...btnStyle,
   background: 'var(--teal)',
-  borderColor: 'var(--teal)',
-  color: '#fff',
+  border: '1px solid var(--teal)',
+  color: 'var(--on-fill)',
 }
+
+// 不可用时换成浅底灰字；整体半透明会让按钮文字看不清
+const disabledBtnStyle: CSSProperties = { ...btnStyle, background: 'var(--surface-1)', color: 'var(--muted)', cursor: 'not-allowed' }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -136,7 +139,40 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   )
 }
 
-// min/max 与后端 AllocationConfig 的 Field 约束对应，onChange 时夹取到合法区间
+/** 数字输入框。min/max 与后端 AllocationConfig 的约束对应。
+ *  输入过程中不改写正在打的字（想打 252，会先经过低于下限的 2 和 25）：
+ *  在范围内立即生效，离开输入框时才把越界的值拉回边界。 */
+function NumberInput({ value, step, min = -Infinity, max = Infinity, onChange }: {
+  value: number
+  step?: number
+  min?: number
+  max?: number
+  onChange: (v: number) => void
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const clamp = (n: number) => Math.min(Math.max(n, min), max)
+  return (
+    <input
+      type="number"
+      style={inputStyle}
+      value={draft ?? value}
+      step={step}
+      min={Number.isFinite(min) ? min : undefined}
+      max={Number.isFinite(max) ? max : undefined}
+      onChange={(e) => {
+        setDraft(e.target.value)
+        const n = e.target.valueAsNumber
+        if (!Number.isNaN(n) && clamp(n) === n) onChange(n)
+      }}
+      onBlur={(e) => {
+        const n = e.target.valueAsNumber
+        if (!Number.isNaN(n)) onChange(clamp(n))
+        setDraft(null)
+      }}
+    />
+  )
+}
+
 function PctField({
   label,
   value,
@@ -157,18 +193,8 @@ function PctField({
   const rangeHint = `${tf('合法范围', 'Valid range')} ${minPct}% ~ ${maxPct}%${hint ? ` · ${hint}` : ''}`
   return (
     <Field label={tf(`${label}（%）`, `${label} (%)`)} hint={rangeHint}>
-      <input
-        type="number"
-        style={inputStyle}
-        value={Number((value * 100).toFixed(4))}
-        step={step}
-        min={minPct}
-        max={maxPct}
-        onChange={(e) => {
-          const n = e.target.valueAsNumber
-          if (!Number.isNaN(n)) onChange(Math.min(Math.max(n, minPct), maxPct) / 100)
-        }}
-      />
+      <NumberInput value={Number((value * 100).toFixed(4))} step={step} min={minPct} max={maxPct}
+        onChange={(n) => onChange(n / 100)} />
     </Field>
   )
 }
@@ -195,22 +221,7 @@ function NumField({
     : hint
   return (
     <Field label={label} hint={bounds}>
-      <input
-        type="number"
-        style={inputStyle}
-        value={value}
-        step={step}
-        min={min}
-        max={max}
-        onChange={(e) => {
-          const n = e.target.valueAsNumber
-          if (Number.isNaN(n)) return
-          let v = n
-          if (min !== undefined) v = Math.max(v, min)
-          if (max !== undefined) v = Math.min(v, max)
-          onChange(v)
-        }}
-      />
+      <NumberInput value={value} step={step} min={min} max={max} onChange={onChange} />
     </Field>
   )
 }
@@ -540,7 +551,7 @@ function ActionCard({
         {t('保存当前配置后重新执行完整决策链路：数据输入 → 四方法信号 → 观点 → Black-Litterman Model 整合 → 风控投影。')}
       </p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-        <button type="button" style={{ ...primaryBtnStyle, opacity: running ? 0.6 : 1 }} disabled={running} onClick={onRun}>
+        <button type="button" style={running ? disabledBtnStyle : primaryBtnStyle} disabled={running} onClick={onRun}>
           {running ? t('正在执行完整计算链路…') : t('保存配置并重新计算')}
         </button>
         <button type="button" style={btnStyle} disabled={running} onClick={onReset}>
@@ -691,7 +702,7 @@ function QuizCard({
           </div>
         ))}
       </div>
-      <button type="button" style={{ ...primaryBtnStyle, marginTop: 12, opacity: allAnswered ? 1 : 0.5 }} disabled={!allAnswered} onClick={onSubmit}>
+      <button type="button" style={{ ...(allAnswered ? primaryBtnStyle : disabledBtnStyle), marginTop: 12 }} disabled={!allAnswered} onClick={onSubmit}>
         {t('计算我的类型')}
       </button>
       {!allAnswered && <span style={{ fontSize: 11.5, color: 'var(--muted)', marginLeft: 10 }}>{t('答完全部 8 题后可计算')}</span>}

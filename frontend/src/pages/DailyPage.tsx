@@ -4,14 +4,10 @@ import { api } from '../api'
 import { useScenario } from '../scenario'
 import { ScenarioPicker } from '../components/Layout'
 import Chart from '../components/Chart'
-import { BUCKET_META, BUCKET_ORDER, SOLID, chartTheme, fmtAsof, fmtPct, fmtSignedPct } from '../meta'
+import DecisionLink from '../components/DecisionLink'
+import { BUCKET_META, BUCKET_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 
-// 图表实色统一取自 meta.ts SOLID，避免与 CSS 令牌漂移
-const C_IDEAL = SOLID.bl // 理想权重（--bl）
-const C_HELD = SOLID.teal // 当前持仓（--teal）
-const C_BAND = SOLID.amber // 免交易带（amber）
-const C_REBAL = SOLID.methodClock // 调仓日（金）
 
 const FREQ_ZH: Record<string, string> = { daily: '每日', weekly: '每周', monthly: '每月', quarterly: '每季' }
 
@@ -36,6 +32,7 @@ const DEFAULT_ROWS = 8
 
 function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetInfo[] }) {
   const { lang, theme } = usePrefs() // 语言/主题切换时重建 ECharts option
+  const { grid, solid } = chartTheme(theme)
   const [showAll, setShowAll] = useState(false)
 
   const history: DriftDay[] = data.history ?? []
@@ -59,7 +56,7 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetI
     yAxis: {
       type: 'value',
       axisLabel: { formatter: (v: number) => `${(v * 100).toFixed(1)}%` },
-      splitLine: { lineStyle: { color: chartTheme(theme).grid } },
+      splitLine: { lineStyle: { color: grid } },
     },
     series: [
       {
@@ -67,13 +64,14 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetI
         type: 'line',
         data: history.map((h) => h.max_drift),
         showSymbol: false,
-        lineStyle: { width: 2, color: C_IDEAL },
-        itemStyle: { color: C_IDEAL },
+        lineStyle: { width: 2, color: solid.bl },
+        itemStyle: { color: solid.bl },
         markLine: {
           symbol: 'none',
           silent: true,
-          lineStyle: { color: C_BAND, type: 'dashed', width: 1.5 },
-          label: { formatter: `${t('免交易带')} ${fmtPct(band, 1)}`, color: C_BAND, position: 'insideEndTop' },
+          precision: 6, // 默认只留两位小数，1.5% 的带会画到 1% 的位置
+          lineStyle: { color: solid.amber, type: 'dashed', width: 1.5 },
+          label: { formatter: `${t('免交易带')} ${fmtPct(band, 1)}`, color: solid.amber, position: 'insideEndTop' },
           data: [{ yAxis: band }],
         },
       },
@@ -82,7 +80,7 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetI
         type: 'scatter',
         data: history.map((h) => (h.rebalanced ? h.max_drift : null)),
         symbolSize: 10,
-        itemStyle: { color: C_REBAL },
+        itemStyle: { color: solid['method-clock'] },
         z: 5,
       },
     ],
@@ -99,12 +97,13 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetI
     xAxis: {
       type: 'category',
       data: BUCKET_ORDER.map((b) => t(BUCKET_META[b]?.label ?? b)),
-      axisLabel: { interval: 0 },
+      // 每个桶都要标出来；手机上一行放不下，中英文都折成两行
+      axisLabel: { interval: 0, formatter: (name: string) => name.replace(/^(中国|外国)|\s/, '$1\n') },
     },
     yAxis: {
       type: 'value',
       axisLabel: { formatter: (v: number) => `${(v * 100).toFixed(0)}%` },
-      splitLine: { lineStyle: { color: chartTheme(theme).grid } },
+      splitLine: { lineStyle: { color: grid } },
     },
     series: [
       {
@@ -112,14 +111,14 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetI
         type: 'bar',
         data: BUCKET_ORDER.map((b) => data.ideal_buckets?.[b] ?? 0),
         barMaxWidth: 26,
-        itemStyle: { color: C_IDEAL },
+        itemStyle: { color: solid.bl },
       },
       {
         name: t('当前持仓'),
         type: 'bar',
         data: BUCKET_ORDER.map((b) => data.held_buckets?.[b] ?? 0),
         barMaxWidth: 26,
-        itemStyle: { color: C_HELD },
+        itemStyle: { color: solid.teal },
       },
     ],
   }), [data, lang, theme])
@@ -142,7 +141,7 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetI
       <div className="page-grid grid-4">
         <div className="app-card">
           <div className="kpi-label">{t('今日是否调仓')}</div>
-          <div className="kpi-value" style={rebalToday ? { color: C_REBAL } : undefined}>
+          <div className="kpi-value" style={rebalToday ? { color: 'var(--method-clock)' } : undefined}>
             {rebalToday ? t('已调仓') : t('未触发')}
           </div>
           <div style={subNote}>
@@ -179,11 +178,11 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetI
       <div className="page-grid grid-2">
         <div className="app-card">
           <h3>{t('偏离演进与免交易带')}</h3>
-          <Chart option={driftOption} height={300} />
+          <Chart label={t('偏离演进与免交易带')} option={driftOption} height={300} />
         </div>
         <div className="app-card">
           <h3>{t('今日理想 vs 当前持仓（资产桶）')}</h3>
-          <Chart option={bucketOption} height={300} />
+          <Chart label={t('今日理想 vs 当前持仓（资产桶）')} option={bucketOption} height={300} />
         </div>
       </div>
 
@@ -263,7 +262,8 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetI
                 style={{
                   display: 'flex',
                   alignItems: 'baseline',
-                  gap: 10,
+                  flexWrap: 'wrap',
+                  gap: '2px 10px',
                   padding: '7px 0',
                   borderBottom: '1px solid var(--line)',
                   fontSize: 12.5,
@@ -273,23 +273,11 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetI
                 <span style={{ width: 58, flex: '0 0 auto', fontVariantNumeric: 'tabular-nums' }}>
                   {fmtPct(h.max_drift, 2)}
                 </span>
-                <span style={h.rebalanced ? { color: C_REBAL, fontWeight: 600 } : { color: 'var(--muted)' }}>
+                <span style={h.rebalanced ? { color: 'var(--method-clock)', fontWeight: 600 } : { color: 'var(--muted)' }}>
                   {h.rebalanced ? `● ${t('触发调仓')}` : `○ ${t('带内持有')}`}
                 </span>
-                <span
-                  className="mono"
-                  style={{
-                    marginLeft: 'auto',
-                    color: 'var(--muted)',
-                    fontSize: 10.5,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    maxWidth: 200,
-                  }}
-                  title={h.decision_id}
-                >
-                  {h.decision_id}
+                <span className="mono" style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 11, overflowWrap: 'anywhere' }}>
+                  <DecisionLink id={h.decision_id} />
                 </span>
               </div>
             ))}

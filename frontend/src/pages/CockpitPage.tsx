@@ -4,14 +4,10 @@ import { api } from '../api'
 import { useScenario } from '../scenario'
 import { ScenarioPicker } from '../components/Layout'
 import Chart from '../components/Chart'
-import { BUCKET_META, BUCKET_ORDER, SOLID, chartTheme, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtSignedPct } from '../meta'
+import DecisionLink from '../components/DecisionLink'
+import { BUCKET_META, BUCKET_ORDER, chartTheme, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtSignedPct } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 
-// 图表实色统一取自 meta.ts SOLID，避免与 CSS 令牌漂移
-const C_COMMITTEE = SOLID.bl // 委员会组合（--bl）
-const C_BM = SOLID.muted // 60·40 基准（muted）
-const C_BAND = SOLID.amber // 免交易带（amber）
-const C_REBAL = SOLID.methodClock // 调仓日高亮（金）
 
 interface SnapshotRow {
   id: string
@@ -47,6 +43,7 @@ function BucketTag({ bucket }: { bucket: string }) {
 
 function CockpitBody({ data }: { data: Record<string, any> }) {
   const { lang, theme } = usePrefs() // 语言/主题切换时重建 ECharts option
+  const { grid, solid } = chartTheme(theme)
   const staleDays: number = data.data_freshness?.macro_staleness_days ?? 0
   const macroStale = staleDays > 35
   const driftHistory: DriftDay[] = data.drift?.history ?? []
@@ -72,7 +69,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
       type: 'value',
       scale: true,
       axisLabel: { formatter: (v: number) => v.toFixed(2) },
-      splitLine: { lineStyle: { color: chartTheme(theme).grid } },
+      splitLine: { lineStyle: { color: grid } },
     },
     series: [
       {
@@ -80,16 +77,16 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
         type: 'line',
         data: data.nav?.committee ?? [],
         showSymbol: false,
-        lineStyle: { width: 2, color: C_COMMITTEE },
-        itemStyle: { color: C_COMMITTEE },
+        lineStyle: { width: 2, color: solid.bl },
+        itemStyle: { color: solid.bl },
       },
       {
         name: t('60·40 基准'),
         type: 'line',
         data: data.nav?.bm_6040 ?? [],
         showSymbol: false,
-        lineStyle: { width: 1.5, color: C_BM, type: 'dashed' },
-        itemStyle: { color: C_BM },
+        lineStyle: { width: 1.5, color: solid.muted, type: 'dashed' },
+        itemStyle: { color: solid.muted },
       },
     ],
   }), [data, lang, theme])
@@ -109,7 +106,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
     yAxis: {
       type: 'value',
       axisLabel: { formatter: (v: number) => `${(v * 100).toFixed(1)}%` },
-      splitLine: { lineStyle: { color: chartTheme(theme).grid } },
+      splitLine: { lineStyle: { color: grid } },
     },
     series: [
       {
@@ -117,12 +114,13 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
         type: 'bar',
         data: driftHistory.map((h) => h.max_drift),
         barMaxWidth: 14,
-        itemStyle: { color: C_COMMITTEE, opacity: 0.85 },
+        itemStyle: { color: solid.bl, opacity: 0.85 },
         markLine: {
           symbol: 'none',
           silent: true,
-          lineStyle: { color: C_BAND, type: 'dashed', width: 1.5 },
-          label: { formatter: `${t('免交易带')} ${fmtPct(band, 1)}`, color: C_BAND, position: 'insideEndTop' },
+          precision: 6, // 默认只留两位小数，1.5% 的带会画到 1% 的位置
+          lineStyle: { color: solid.amber, type: 'dashed', width: 1.5 },
+          label: { formatter: `${t('免交易带')} ${fmtPct(band, 1)}`, color: solid.amber, position: 'insideStartTop' },
           data: [{ yAxis: band }],
         },
       },
@@ -131,7 +129,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
         type: 'scatter',
         data: driftHistory.map((h) => (h.rebalanced ? h.max_drift : null)),
         symbolSize: 11,
-        itemStyle: { color: C_REBAL },
+        itemStyle: { color: solid['method-clock'] },
         z: 5,
       },
     ],
@@ -182,7 +180,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
         <OutcomesCard />
         <div className="app-card">
           <h3>{t('净值走势（模拟期）')}</h3>
-          <Chart option={navOption} height={320} />
+          <Chart label={t('净值走势（模拟期）')} option={navOption} height={320} />
         </div>
         <div className="app-card">
           <h3>
@@ -191,7 +189,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
               {t('当前最大偏离')} {fmtPct(data.drift?.max_drift, 2)} · {t('带宽')} {fmtPct(band, 1)}
             </span>
           </h3>
-          <Chart option={driftOption} height={320} />
+          <Chart label={t('权重漂移与免交易带')} option={driftOption} height={320} />
         </div>
       </div>
 
@@ -258,7 +256,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
             </div>
           </div>
           <div className="mono" style={{ marginTop: 8, color: 'var(--muted)', fontSize: 10.5 }}>
-            {data.decision_id}
+            <DecisionLink id={data.decision_id} />
           </div>
         </div>
       </div>

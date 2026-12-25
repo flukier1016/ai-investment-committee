@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api, savedConfig } from '../api'
-import { fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtPp } from '../meta'
+import { BUCKET_META, CLASS_META, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtPp } from '../meta'
 import { useScenario } from '../scenario'
 import { t, tf, usePrefs } from '../prefs'
 import { ScenarioPicker } from '../components/Layout'
@@ -42,11 +43,21 @@ const RISK_ASSESSMENT_LABEL: Record<RiskPerspectiveAssessment, string> = {
   inconsistent: '换手口径不一致',
 }
 
+/** 数据包里的桶色和大类色是日间取值；换成同名 CSS 变量，夜间主题才有足够对比度。 */
+function withThemeColors(bundle: DecisionTraceBundle): DecisionTraceBundle {
+  return {
+    ...bundle,
+    display_buckets: bundle.display_buckets.map((b) => ({ ...b, color: BUCKET_META[b.id]?.color ?? b.color })),
+    asset_classes: bundle.asset_classes.map((c) => ({ ...c, color: CLASS_META[c.id]?.color ?? c.color })),
+  }
+}
+
 interface DrawerState { kind: string; title: string; body: ReactNode }
 interface Selection { signalIds: string[]; viewId: string }
 
 export default function TracePage() {
   const { scenarioId } = useScenario()
+  const decisionId = useSearchParams()[0].get('decision')  // 从回测、日更等页点编号进来
   usePrefs()  // 订阅主题/语言切换以触发重渲染
   const [bundle, setBundle] = useState<DecisionTraceBundle | null>(null)
   const [error, setError] = useState('')
@@ -59,19 +70,23 @@ export default function TracePage() {
   const [detailExpanded, setDetailExpanded] = useState(false)
   const [committeeExpanded, setCommitteeExpanded] = useState(false)
 
-  useEffect(() => {
-    setBundle(null)
-    setError('')
-    api.runDecision(scenarioId, savedConfig())
-      .then(setBundle)
-      .catch((e: Error) => setError(e.message))
-  }, [scenarioId])
-
   const closeAll = useCallback(() => {
     setDrawer(null)
     setSelection({ signalIds: [], viewId: '' })
     setModalOpen(false)
   }, [])
+
+  useEffect(() => {
+    let current = true  // 连续切换时，先发出的请求可能后返回，不能盖掉新的
+    setBundle(null)
+    setError('')
+    closeAll()
+    const request = decisionId ? api.decision(decisionId) : api.runDecision(scenarioId, savedConfig())
+    request
+      .then((b) => { if (current) setBundle(withThemeColors(b)) })
+      .catch((e: Error) => { if (current) setError(e.message) })
+    return () => { current = false }
+  }, [scenarioId, decisionId, closeAll])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeAll() }
@@ -98,7 +113,14 @@ export default function TracePage() {
     return { bucketById, assetById, target, prior, viewMethodId, contribution, viewBucketIds, viewById, assetOrder }
   }, [bundle])
 
-  if (error) return <div className="error-block">{tf('决策数据加载失败：', 'Failed to load decision data: ')}{error}</div>
+  if (error) {
+    return (
+      <div className="error-block">
+        {tf('决策数据加载失败：', 'Failed to load decision data: ')}{error}
+        {decisionId && <p><Link to="/trace">{tf('回到当前情景', 'Back to the current scenario')}</Link></p>}
+      </div>
+    )
+  }
   if (!bundle || !derived) return <div className="loading-block">{tf('正在执行完整计算链路并加载决策追踪数据包…', 'Running the full pipeline and loading the decision trace bundle…')}</div>
 
   const { bucketById, assetById, target, prior, viewMethodId, contribution, viewBucketIds, viewById, assetOrder } = derived
@@ -197,7 +219,9 @@ export default function TracePage() {
           <h2>{t('决策溯源 · 一页式三层看板')}</h2>
           <p className="page-sub">{t('中国投资者视角 · 27 项明细资产 · 五类目标权重与全链路归因 · 研究推演，非投资建议')}</p>
         </div>
-        <ScenarioPicker />
+        {decisionId
+          ? <Link className="pref-btn" to="/trace">{tf('正在看单次决策 · 回到当前情景', 'Viewing one decision · back to scenario')}</Link>
+          : <ScenarioPicker />}
       </header>
 
       <div className="meta" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
@@ -841,7 +865,7 @@ function CompactP({ view, assetById, bucketId = '', limit = Infinity }: {
       {shown.map(([aid, exposure]) => (
         <span key={aid} className="matrix-chip">{assetById[aid]?.name ?? aid} {exposure > 0 ? '+' : ''}{exposure}</span>
       ))}
-      {hidden > 0 && <span className="matrix-chip">+{hidden} 项</span>}
+      {hidden > 0 && <span className="matrix-chip">{tf(`+${hidden} 项`, `+${hidden} more`)}</span>}
     </>
   )
 }

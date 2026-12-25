@@ -13,6 +13,8 @@ export default defineConfig({
   webServer: [
     {
       command: 'cd ../backend && uv run uvicorn app.main:app --port 8000',
+      // 全部用例来自同一地址，会用满公开演示的限流；限流本身由后端 test_public_guard.py 覆盖
+      env: { AIC_POST_LIMIT_PER_CLIENT: '2000', AIC_POST_LIMIT_PER_HOUR: '5000' },
       url: 'http://localhost:8000/api/health',
       reuseExistingServer: true,
       timeout: 30_000,

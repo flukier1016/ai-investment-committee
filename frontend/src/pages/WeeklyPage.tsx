@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { ScenarioPicker } from '../components/Layout'
+import DecisionLink from '../components/DecisionLink'
 import { useScenario } from '../scenario'
 import {
   BUCKET_META, CLASS_META, METHOD_META, BUCKET_ORDER, CLASS_ORDER, LAYER_ZH,
@@ -155,7 +156,7 @@ export default function WeeklyPage() {
             <div>
               <div className="kpi-label">{t('决策批次')}</div>
               <div style={{ fontWeight: 700, fontSize: 14.5 }} title={data.decision_id}>{fmtDecisionId(data.decision_id)}</div>
-              <div className="mono" style={{ color: 'var(--muted)' }}>{data.decision_id}</div>
+              <div className="mono" style={{ color: 'var(--muted)', overflowWrap: 'anywhere' }}><DecisionLink id={data.decision_id} /></div>
             </div>
             <div>
               <div className="kpi-label">{t('对比基准日')}</div>

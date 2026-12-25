@@ -3,7 +3,7 @@ import type { EChartsOption } from 'echarts'
 import { api } from '../api'
 import type { DecisionTraceBundle, Scenario, TracedSignal } from '../types'
 import {
-  BUCKET_META, BUCKET_ORDER, CLASS_META, CLASS_ORDER, METHOD_META, SOLID, chartTheme,
+  BUCKET_META, BUCKET_ORDER, CLASS_META, CLASS_ORDER, METHOD_META, chartTheme,
   fmtAsof, fmtDecisionId, fmtPct,
 } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
@@ -179,6 +179,7 @@ export default function ScenariosPage() {
   const diffOption = useMemo<EChartsOption>(() => {
     if (!data) return {}
     const values = BUCKET_ORDER.map((b) => Number(((data.bucket_diff[b] ?? 0) * 100).toFixed(2)))
+    const { grid, solid } = chartTheme(theme)
     return {
       grid: { left: 76, right: 70, top: 26, bottom: 24 },
       tooltip: {
@@ -190,7 +191,7 @@ export default function ScenariosPage() {
         type: 'value',
         name: t('个百分点'),
         axisLabel: { formatter: (v: number) => `${v > 0 ? '+' : ''}${v}` },
-        splitLine: { lineStyle: { color: chartTheme(theme).grid } },
+        splitLine: { lineStyle: { color: grid } },
       },
       yAxis: {
         type: 'category',
@@ -203,7 +204,7 @@ export default function ScenariosPage() {
         name: t('base − other 桶权重差'),
         data: values.map((v) => ({
           value: v,
-          itemStyle: { color: v >= 0 ? SOLID.red : SOLID.green },
+          itemStyle: { color: v >= 0 ? solid.red : solid.green },
         })),
         barWidth: 16,
         label: {
@@ -258,7 +259,7 @@ export default function ScenariosPage() {
                 {t('正值＝基准情景权重更高（红），负值＝对比情景权重更高（绿）')}
               </span>
             </h3>
-            <Chart option={diffOption} height={260} />
+            <Chart label={t('base − other 桶权重差')} option={diffOption} height={260} />
           </div>
 
           <div className="app-card">

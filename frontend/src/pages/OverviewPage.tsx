@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useScenario } from '../scenario'
 import { ScenarioPicker } from '../components/Layout'
+import DecisionLink from '../components/DecisionLink'
 import { BUCKET_META, BUCKET_ORDER, CLASS_META, CLASS_ORDER, fmtAsof, fmtDecisionId, fmtPct, fmtPp } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import type { DecisionChecks, GuardrailAction, Scenario } from '../types'
@@ -98,7 +99,7 @@ function KpiRow({ data }: { data: OverviewData }) {
         <div className="kpi-label">{t('最新决策批次')}</div>
         <div className="kpi-value" style={{ fontSize: 18 }}>{fmtDecisionId(data.decision_id)}</div>
         <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4 }}>{tf(`${fmtAsof(data.asof)} 生成`, `Generated ${fmtAsof(data.asof)}`)}</div>
-        <div className="mono" style={{ color: 'var(--muted)', marginTop: 2, overflowWrap: 'anywhere' }}>{data.decision_id}</div>
+        <div className="mono" style={{ color: 'var(--muted)', marginTop: 2, overflowWrap: 'anywhere' }}><DecisionLink id={data.decision_id} /></div>
       </div>
 
       <div className="app-card">
@@ -165,20 +166,11 @@ function WeightsCard({ data }: { data: OverviewData }) {
         {classEntries.map(({ id, w, meta }) => (
           <div
             key={id}
+            className="stack-segment"
             title={`${t(meta.label)} ${fmtPct(w)}`}
-            style={{
-              width: `${w * 100}%`,
-              background: meta.color,
-              color: '#fff',
-              fontSize: 11,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-            }}
+            style={{ width: `${w * 100}%`, background: meta.color }}
           >
-            {w >= 0.09 ? `${t(meta.label)} ${fmtPct(w)}` : ''}
+            <span>{t(meta.label)} {fmtPct(w)}</span>
           </div>
         ))}
       </div>

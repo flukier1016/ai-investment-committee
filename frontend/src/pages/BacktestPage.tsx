@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { EChartsOption, LineSeriesOption } from 'echarts'
 import { api, savedConfig } from '../api'
-import { BUCKET_META, BUCKET_ORDER, BUCKET_SOLID, SOLID, chartTheme, fmtAsof, fmtPct, fmtSignedPct } from '../meta'
+import { BUCKET_META, BUCKET_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct, type PaletteColor } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import Chart from '../components/Chart'
+import DecisionLink from '../components/DecisionLink'
 
 const STRATEGY_ZH: Record<string, string> = {
   committee: '委员会组合',
@@ -14,12 +15,12 @@ const STRATEGY_ZH: Record<string, string> = {
 }
 
 // 净值曲线样式：委员会粗实线，基准虚线，现金点线
-const NAV_SERIES: Array<{ key: string; name: string; color: string; width: number; dash?: 'dashed' | 'dotted' }> = [
-  { key: 'committee', name: '委员会组合', color: SOLID.bl, width: 2.6 },
-  { key: 'risk_parity_only', name: '纯 Risk Parity', color: SOLID.methodRiskParity, width: 1.4 },
-  { key: 'bm_6040', name: '60·40 基准', color: SOLID.muted, width: 1.4, dash: 'dashed' },
-  { key: 'bm_equal', name: '等权基准', color: SOLID.methodClock, width: 1.4, dash: 'dashed' },
-  { key: 'cash', name: '现金', color: SOLID.cash, width: 1.2, dash: 'dotted' },
+const NAV_SERIES: Array<{ key: string; name: string; color: PaletteColor; width: number; dash?: 'dashed' | 'dotted' }> = [
+  { key: 'committee', name: '委员会组合', color: 'bl', width: 2.6 },
+  { key: 'risk_parity_only', name: '纯 Risk Parity', color: 'method-risk-parity', width: 1.4 },
+  { key: 'bm_6040', name: '60·40 基准', color: 'muted', width: 1.4, dash: 'dashed' },
+  { key: 'bm_equal', name: '等权基准', color: 'method-clock', width: 1.4, dash: 'dashed' },
+  { key: 'cash', name: '现金', color: 'cash', width: 1.2, dash: 'dotted' },
 ]
 
 const btnStyle: React.CSSProperties = {
@@ -47,14 +48,15 @@ export default function BacktestPage() {
 
   const navOption = useMemo<EChartsOption>(() => {
     if (!data) return {}
+    const { grid, solid } = chartTheme(theme)
     const series: LineSeriesOption[] = NAV_SERIES.map((s) => ({
       type: 'line',
       name: t(s.name),
       data: data.nav?.[s.key] ?? [],
       showSymbol: false,
       sampling: 'lttb',
-      lineStyle: { width: s.width, color: s.color, type: s.dash ?? 'solid' },
-      itemStyle: { color: s.color },
+      lineStyle: { width: s.width, color: solid[s.color], type: s.dash ?? 'solid' },
+      itemStyle: { color: solid[s.color] },
       emphasis: { focus: 'series' },
     }))
     return {
@@ -62,27 +64,28 @@ export default function BacktestPage() {
       legend: { top: 4, textStyle: { fontSize: 11.5 } },
       tooltip: { trigger: 'axis', valueFormatter: (v) => Number(v).toFixed(4) },
       xAxis: { type: 'category', data: data.dates ?? [], boundaryGap: false, axisLabel: { fontSize: 10.5 } },
-      yAxis: { type: 'value', scale: true, axisLabel: { formatter: (v: number) => v.toFixed(2) }, splitLine: { lineStyle: { color: chartTheme(theme).grid } } },
+      yAxis: { type: 'value', scale: true, axisLabel: { formatter: (v: number) => v.toFixed(2) }, splitLine: { lineStyle: { color: grid } } },
       series,
     }
   }, [data, lang, theme])
 
   const drawdownOption = useMemo<EChartsOption>(() => {
     if (!data) return {}
+    const { grid, solid } = chartTheme(theme)
     return {
       grid: { left: 56, right: 18, top: 20, bottom: 26 },
       tooltip: { trigger: 'axis', valueFormatter: (v) => `${(Number(v) * 100).toFixed(2)}%` },
       xAxis: { type: 'category', data: data.dates ?? [], boundaryGap: false, axisLabel: { fontSize: 10.5 } },
-      yAxis: { type: 'value', axisLabel: { formatter: (v: number) => `${(v * 100).toFixed(0)}%` }, splitLine: { lineStyle: { color: chartTheme(theme).grid } } },
+      yAxis: { type: 'value', axisLabel: { formatter: (v: number) => `${(v * 100).toFixed(0)}%` }, splitLine: { lineStyle: { color: grid } } },
       series: [{
         type: 'line',
         name: t('委员会组合回撤'),
         data: data.drawdown ?? [],
         showSymbol: false,
         sampling: 'lttb',
-        lineStyle: { width: 1.2, color: SOLID.red },
-        itemStyle: { color: SOLID.red },
-        areaStyle: { color: SOLID.red, opacity: 0.18 },
+        lineStyle: { width: 1.2, color: solid.red },
+        itemStyle: { color: solid.red },
+        areaStyle: { color: solid.red, opacity: 0.18 },
       }],
     }
   }, [data, lang, theme])
@@ -91,15 +94,16 @@ export default function BacktestPage() {
     if (!data) return {}
     const history: Array<{ date: string; bucket_weights: Record<string, number> }> = data.weights_history ?? []
     const dates = history.map((h) => h.date)
+    const { grid, bucket } = chartTheme(theme)
     const series: LineSeriesOption[] = BUCKET_ORDER.map((bid) => ({
       type: 'line',
       name: t(BUCKET_META[bid].label),
       stack: 'weights',
       data: history.map((h) => Number(((h.bucket_weights?.[bid] ?? 0) * 100).toFixed(2))),
       showSymbol: false,
-      lineStyle: { width: 0.5, color: BUCKET_SOLID[bid] },
-      itemStyle: { color: BUCKET_SOLID[bid] },
-      areaStyle: { color: BUCKET_SOLID[bid], opacity: 0.85 },
+      lineStyle: { width: 0.5, color: bucket[bid] },
+      itemStyle: { color: bucket[bid] },
+      areaStyle: { color: bucket[bid], opacity: 0.85 },
       emphasis: { focus: 'series' },
     }))
     return {
@@ -107,7 +111,7 @@ export default function BacktestPage() {
       legend: { top: 4, textStyle: { fontSize: 11.5 } },
       tooltip: { trigger: 'axis', valueFormatter: (v) => `${Number(v).toFixed(1)}%` },
       xAxis: { type: 'category', data: dates, boundaryGap: false, axisLabel: { fontSize: 10.5 } },
-      yAxis: { type: 'value', max: 100, axisLabel: { formatter: '{value}%' }, splitLine: { lineStyle: { color: chartTheme(theme).grid } } },
+      yAxis: { type: 'value', max: 100, axisLabel: { formatter: '{value}%' }, splitLine: { lineStyle: { color: grid } } },
       series,
     }
   }, [data, lang, theme])
@@ -150,13 +154,13 @@ export default function BacktestPage() {
         <div className="page-grid">
           <div className="app-card">
             <h3>{t('净值曲线（期初 = 1）')}</h3>
-            <Chart option={navOption} height={330} />
+            <Chart label={t('净值曲线（期初 = 1）')} option={navOption} height={330} />
           </div>
 
           <div className="page-grid grid-2">
             <div className="app-card">
               <h3>{t('委员会组合回撤')}</h3>
-              <Chart option={drawdownOption} height={240} />
+              <Chart label={t('委员会组合回撤')} option={drawdownOption} height={240} />
             </div>
 
             <div className="app-card">
@@ -170,7 +174,7 @@ export default function BacktestPage() {
                     {sortedMetrics.map((m) => {
                       const isCommittee = m.strategy === 'committee'
                       return (
-                        <tr key={m.strategy} style={isCommittee ? { background: 'var(--surface-3)', fontWeight: 600 } : undefined}>
+                        <tr key={m.strategy} className={isCommittee ? 'highlight' : undefined}>
                           <td>{t(STRATEGY_ZH[m.strategy] ?? m.strategy)}</td>
                           <td className={m.ann_return >= 0 ? 'pos' : 'neg'}>{fmtSignedPct(m.ann_return, 2)}</td>
                           <td>{fmtPct(m.ann_vol, 2)}</td>
@@ -237,7 +241,7 @@ export default function BacktestPage() {
 
           <div className="app-card">
             <h3>{t('桶权重历史（堆叠）')}</h3>
-            <Chart option={weightsOption} height={290} />
+            <Chart label={t('桶权重历史（堆叠）')} option={weightsOption} height={290} />
           </div>
 
           <div className="app-card">
@@ -260,7 +264,7 @@ export default function BacktestPage() {
                 <tbody>
                   {rebalanceRows.map((r) => (
                     <tr key={r.decision_id ?? r.date}>
-                      <td>{fmtAsof(r.date)}</td>
+                      <td><DecisionLink id={r.decision_id}>{fmtAsof(r.date)}</DecisionLink></td>
                       <td>{fmtPct(r.turnover)}</td>
                       <td>{Number(r.cost_bps).toFixed(1)} {t('基点')}</td>
                       <td>{r.views}</td>
