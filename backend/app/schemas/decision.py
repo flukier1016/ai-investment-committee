@@ -92,7 +92,7 @@ class DecisionRecord(BaseModel):
     """一次完整决策的不可变记录（落库对象）。"""
 
     decision_id: str
-    asof: str
+    asof: str = Field(description="数据日：用到的行情截至这一天各市场的收盘价，不带钟点")
     scenario_id: str
     mode: str = "demo"
     config: dict[str, Any]

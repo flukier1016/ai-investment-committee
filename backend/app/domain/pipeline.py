@@ -211,7 +211,7 @@ def run_decision(scenario_id: str, asof: str, config: AllocationConfig,
     runtime_ms = (time.perf_counter() - t0) * 1000
     record = DecisionRecord(
         decision_id=decision_id_for(slice_, scenario_id, config, llm_runtime),
-        asof=slice_.asof.strftime("%Y-%m-%dT09:30:00+08:00"),
+        asof=slice_.asof.date().isoformat(),
         scenario_id=scenario_id, mode=mode,
         config=effective_config_payload(config.model_dump(), llm_runtime),
         input_fingerprint=slice_.fingerprint,

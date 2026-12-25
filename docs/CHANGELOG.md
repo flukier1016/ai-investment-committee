@@ -18,6 +18,10 @@
 
 ## 未发布
 
+- **决策时点不再写成当天开盘**：决策用的是当天收盘价，记录却盖着 09:30 的时间戳，等于自称提前知道
+  收盘；现在只写日期，溯源页显示“某日收盘”。
+  验收：`tests/backend/test_property_no_lookahead.py::test_decision_stamp_does_not_predate_the_prices_it_used`。
+
 - **英文界面从头到尾是英文**：27 个资产名、性格问卷、情景说明、利差台规则和各页口径说明都补上英文，
   原先切到英文后仍是中文；引擎写进决策记录的理由和结论保持中文原文，页脚写明，并标出语言供读屏软件切换。
   验收：`frontend/e2e/i18n-consistency.spec.ts::接口里的固定文字都有英文词条`、

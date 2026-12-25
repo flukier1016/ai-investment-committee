@@ -236,7 +236,7 @@ export default function TracePage() {
     <div className="trace-page">
       {header}
       <div className="meta" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-        <span className="badge">{t('时点')} {fmtAsof(bundle.asof)}</span>
+        <span className="badge">{t('时点')} {fmtAsof(bundle.asof)}{tf('收盘', ' close')}</span>
         <span className="badge">{fmtDecisionId(bundle.decision_id)}</span>
         <span className="badge">{t(MODE_LABELS[bundle.mode] ?? bundle.mode)}</span>
         {!decisionId && savedConfig() && <Link className="badge" to="/config">{tf('按你保存的配置计算', 'Uses your saved settings')}</Link>}

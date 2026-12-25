@@ -66,6 +66,13 @@ def test_decision_is_unchanged_when_the_future_is_scrambled_or_missing(
     assert _facts(run_decision("no_lookahead", asof, config)) != baseline
 
 
+def test_decision_stamp_does_not_predate_the_prices_it_used(config):
+    """当天的收盘价进了决策，时点就不能写成当天开盘；只写日期，不带钟点。"""
+    asof = "2026-07-09"
+    assert load_slice(asof).prices.index[-1] == pd.Timestamp(asof)
+    assert run_decision("no_lookahead", asof, config).asof == asof
+
+
 def test_macro_release_is_invisible_until_its_publish_date(config, rewrite_demo_data):
     release = load_slice("2024-06-28").macro.iloc[-1]
     published = pd.Timestamp(release["publish_date"])
