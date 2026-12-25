@@ -3,8 +3,10 @@
 对应 V3 第 7.4 节 outcomes analysis 与运行时监控「信号命中率」维度。
 """
 
+import pandas as pd
 import pytest
 
+from app.domain import universe
 from app.domain.pipeline import run_decision
 from app.schemas.config import AllocationConfig
 from app.services import outcomes
@@ -45,6 +47,25 @@ def test_pending_then_resolve_lifecycle(isolated_outcomes, config):
     for h in entry["view_hits"]:
         assert h["view_id"] in view_ids_adopted
         assert h["method"] in {"tsmom", "clock", "erp"}
+
+
+def test_zero_excess_is_not_a_view_hit_in_either_direction():
+    """零超额不算命中：旧写法 (超额>0)==(方向>0) 会把看空观点的零超额记成命中。"""
+    dates = pd.bdate_range("2026-01-01", periods=outcomes.HORIZON_DAYS + 1)
+    flat = pd.DataFrame(1.0, index=dates, columns=universe.asset_ids())
+    views = [{"view_id": f"v{sign}", "method": "tsmom", "P": {"gold": 1.0}, "Q": 0.0,
+              "lambda": 0.01 * sign, "tilt_sign": sign} for sign in (1, -1)]
+    entry = {"asof": dates[0].date().isoformat(), "target_weights": {"cash": 1.0},
+             "views": views, "regime": None}
+    resolved = outcomes._resolve_entry(entry, flat, dates)
+    assert [h["hit"] for h in resolved["view_hits"]] == [False, False]
+
+
+def test_view_direction_comes_from_the_persisted_tilt():
+    view = {"P": {"gold": 1.0}, "Q": 0.02, "tilt": -0.001}
+    assert outcomes._view_tilt_sign(view, {"gold": 0.0}) == -1
+    legacy = {"P": {"gold": 1.0}, "Q": 0.02}
+    assert outcomes._view_tilt_sign(legacy, {"gold": 0.0}) == 1
 
 
 def test_panel_end_decision_stays_pending(isolated_outcomes, config):

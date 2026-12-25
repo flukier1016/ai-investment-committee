@@ -18,6 +18,11 @@
 
 ## 未发布
 
+- **观点命中与桶立场同一口径**：零超额不算命中。原先看空观点遇到零超额会被记成
+  命中，看多则不会；观点方向改用落库的信号倾斜，旧记录仍由 Q 减先验锚反推。
+  验收：`tests/backend/test_outcomes_committee.py::test_zero_excess_is_not_a_view_hit_in_either_direction`、
+  `tests/backend/test_outcomes_committee.py::test_view_direction_comes_from_the_persisted_tilt`。
+
 - **观点算式可用落库数字复算**：每条观点新增 `tilt`、`tilt_raw` 和置信度推导；Q 的
   推导写明截断前的倾斜和是否触及 ±1.2% 上限（原先时钟观点的算式代进去是 +2.32%，
   页面却写 +1.2%；ERP 的算式和倾斜连符号都相反）。置信度按 4 位小数落库，Ω 只由

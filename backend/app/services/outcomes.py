@@ -107,9 +107,10 @@ def _period_return(weights: dict[str, float], start: pd.Timestamp, end: pd.Times
 
 
 def _view_tilt_sign(view: dict, pi: dict[str, float]) -> int:
-    """观点方向 = sign(Q − P·π)，即信号倾斜的方向（Q 锚定 π 后的净判断）。"""
-    anchor = sum(w * pi.get(a, 0.0) for a, w in view["P"].items())
-    tilt = view["Q"] - anchor
+    """观点方向 = 信号倾斜的方向；旧记录没有落库倾斜时用 Q − P·π 反推。"""
+    tilt = view.get("tilt")
+    if tilt is None:
+        tilt = view["Q"] - sum(w * pi.get(a, 0.0) for a, w in view["P"].items())
     return 1 if tilt > 0 else (-1 if tilt < 0 else 0)
 
 
@@ -219,7 +220,7 @@ def _resolve_entry(entry: dict, prices: pd.DataFrame,
         p_ret = float(sum(w * float(rel[a]) for a, w in v["P"].items()))
         p_sum = sum(v["P"].values())
         realized = p_ret - p_sum * bench["bm_equal"]  # 绝对观点做超额，相对观点 p_sum≈0 不变
-        hit = (realized > 0) == (v["tilt_sign"] > 0)
+        hit = realized * v["tilt_sign"] > 0  # 零超额不算命中，与桶立场同一口径
         view_hits.append({"view_id": v["view_id"], "method": v["method"],
                           "tilt_sign": v["tilt_sign"],
                           "realized_excess": round(realized, 5), "hit": hit})
