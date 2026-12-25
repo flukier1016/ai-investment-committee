@@ -112,6 +112,13 @@ def test_broken_unicode_gets_a_readable_answer(body, status):
     assert response.status_code == status and _strict(response)
 
 
+def test_a_body_full_of_mistakes_gets_a_short_answer():
+    """上限内的请求体能写下几千处错误；逐条回复会比请求本身还大。"""
+    caps = {f"x{i}": "?" for i in range(3000)}
+    response = client.post(RUN, json={"config": {"risk_caps_wan": caps}})
+    assert response.status_code == 422 and len(_strict(response)["detail"]) == 20
+
+
 def test_zero_cap_removes_the_asset_and_the_review_still_works():
     body = client.post(RUN, json={"config": {"risk_caps_wan": {"gold": 0}}}).json()
     assert body["target_weights"].get("gold", 0.0) == 0.0

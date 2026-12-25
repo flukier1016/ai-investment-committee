@@ -124,6 +124,17 @@ def test_revised_prices_reopen_resolved_entries(tmp_path, monkeypatch, config, r
     assert outcomes.summarize()["resolved_count"] == 0
 
 
+def test_a_decision_is_settled_on_the_last_day_of_its_holding_period(config):
+    """持有期满的那天正好是最新一天：当天就算得出；晚一天的决策还差一天，继续等。"""
+    prices, dates = _prices(), trading_dates()
+    due, early = dates[-1 - outcomes.HORIZON_DAYS], dates[-outcomes.HORIZON_DAYS]
+    settled, waiting = (outcomes._resolve_entry(
+        outcomes.make_pending(run_decision("horizon", day.date().isoformat(), config)), prices, dates)
+        for day in (due, early))
+    assert settled["resolved_span"]["end"] == dates[-1].date().isoformat()
+    assert waiting is None
+
+
 def test_panel_end_decision_stays_pending(isolated_outcomes, config):
     # as-of = 数据终点的决策没有未来价格 → 必须保持 pending，不得硬解算
     record = run_decision("recovery_2026", "2026-07-09", config)
@@ -146,6 +157,18 @@ def test_backfill_idempotent(isolated_outcomes, config):
 
 def _public_outcomes(client, scenario_id: str) -> dict:
     return client.get("/api/outcomes", params={"scenario_id": scenario_id, "backfill": True}).json()
+
+
+def test_opening_the_ledger_settles_what_has_come_due(tmp_path, monkeypatch, config):
+    """行情更新之后，不用再跑决策或回填，打开结果页就能看到到期的那几期。"""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / "outcomes.json")
+    outcomes.store_pending(run_decision("backtest", "2025-06-30", config, mode="backtest"))
+    shown = TestClient(app).get("/api/outcomes").json()
+    assert (shown["resolved_count"], shown["pending_count"]) == (1, 0)
 
 
 def test_visitors_cannot_move_the_published_hit_rate(tmp_path, monkeypatch):

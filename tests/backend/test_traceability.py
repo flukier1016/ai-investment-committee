@@ -8,12 +8,12 @@ from typer.testing import CliRunner
 
 from app.cli import app as cli_app
 from app.domain.market_data import load_slice
-from app.domain.pipeline import run_decision
+from app.domain.pipeline import decision_id_for, run_decision
 from app.domain.versioning import ENGINE_VERSION
 from app.main import app
 from app.schemas.config import AllocationConfig
 from app.services import outcomes, store
-from app.services.replay import replay
+from app.services.replay import load, replay
 
 client = TestClient(app)
 SCENARIOS = {"recovery_2026", "stagflation_2022"}
@@ -74,6 +74,34 @@ def test_custom_backtest_decisions_can_be_opened_with_their_own_parameters(tmp_p
 def test_replay_never_answers_for_an_id_it_cannot_prove(decision_id):
     assert replay(decision_id, SCENARIOS) is None
     assert client.get(f"/api/decisions/{decision_id}").status_code == 404
+
+
+def test_a_date_after_the_last_price_has_no_decision():
+    """指纹只看已有数据，未来日期也能拼出一个对得上的编号，但不能答出一份“未来的决策”。"""
+    future = decision_id_for(load_slice("2099-01-01"), "backtest", AllocationConfig())
+    assert replay(future, SCENARIOS) is None
+
+
+@pytest.mark.parametrize("config", [AllocationConfig(), AllocationConfig(target_vol=0.07)], ids=["default", "custom"])
+def test_opening_a_record_from_an_older_engine_shows_todays_result(config, tmp_path, monkeypatch):
+    """只改了引擎、数据没变：照记录自己的参数重算，不拿旧口径的权重当成现在的。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    current = run_decision("recovery_2026", "2026-07-09", config)
+    store.save(current.model_copy(update={"engine_version": "v0", "target_weights": {"cash": 1.0}}))
+    opened = load(current.decision_id, SCENARIOS)
+    assert opened.engine_version == ENGINE_VERSION and opened.config == current.config
+    assert opened.target_weights == current.target_weights
+
+
+def test_an_old_record_whose_parameters_no_longer_solve_still_opens(record, tmp_path, monkeypatch):
+    """五只债券各限 4%，凑不出 25% 的底仓：重算不了就照旧展示留下的那份，不报错。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    config = AllocationConfig(single_asset_cap=0.04, bond_floor=0.25)
+    old = record.model_copy(update={
+        "decision_id": decision_id_for(load_slice(record.asof), record.scenario_id, config),
+        "config": config.model_dump(), "engine_version": "v0"})
+    store.save(old)
+    assert load(old.decision_id, SCENARIOS) == old
 
 
 def test_custom_config_ids_cannot_impersonate_the_default_decision(record):

@@ -4,6 +4,7 @@ import errno
 import json
 import os
 import threading
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -128,6 +129,20 @@ def test_window_slides_and_expired_clients_are_forgotten(monkeypatch):
     assert set(g._by_client) == {"f"}, "窗口外的来源已清掉"
 
 
+def test_simultaneous_requests_cannot_all_take_the_last_places():
+    """查余额和记一次要在同一把锁里，否则同时到的请求都读到“还有名额”。"""
+    class Slow(deque):
+        def __len__(self) -> int:
+            seen = super().__len__()
+            threading.Event().wait(0.003)
+            return seen
+
+    g = guard.RateGate(per_client=9, client_window=60, total=3, total_window=60)
+    g._all = Slow()
+    with ThreadPoolExecutor(8) as pool:
+        assert list(pool.map(g.take, "abcdefgh")).count(None) == 3
+
+
 def _chunks(total_kb: int):
     yield b'{"note":"'
     for _ in range(total_kb):
@@ -141,6 +156,16 @@ def test_oversized_bodies_are_refused(body):
     response = TestClient(main_module.app).post(
         "/api/decisions/run", content=body, headers={"content-type": "application/json"})
     assert response.status_code == 413 and "64 KB" in response.json()["detail"]
+
+
+def test_body_limit_is_exact_to_the_byte():
+    client = TestClient(main_module.app)
+    frame = b'{"note":"%s"}'
+    for size, status in ((64 * 1024, 200), (64 * 1024 + 1, 413)):
+        body = frame % (b"x" * (size - len(frame) + 2))
+        assert len(body) == size
+        response = client.post("/api/decisions/run", content=body, headers={"content-type": "application/json"})
+        assert response.status_code == status
 
 
 def test_body_arriving_in_pieces_is_reassembled():
@@ -215,6 +240,22 @@ def test_custom_backtests_cannot_shut_out_the_pages_everyone_shares(tmp_path, mo
         assert client.post(BACKTEST, json={"config": {}}).status_code == 200
 
 
+def test_full_queues_still_leave_threads_for_everyone_else():
+    """每个排队的请求占一个工作线程：两条队列都排满，也要留出线程回应其他页面。"""
+    async def threads() -> float:
+        return anyio.to_thread.current_default_thread_limiter().total_tokens
+
+    def places(lane: store.Lane) -> int:
+        taken = 0
+        while lane._places.acquire(blocking=False):
+            taken += 1
+        for _ in range(taken):
+            lane._places.release()
+        return taken
+
+    assert 0 < places(store.SHARED) + places(store.CUSTOM) <= anyio.run(threads) - 10
+
+
 def test_simultaneous_first_visits_compute_the_history_once(tmp_path, monkeypatch, record):
     """命中率要先跑完 54 期决策：同时到的访客共用一次计算，之后再来不重算。"""
     monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / "outcomes.json")
@@ -246,8 +287,13 @@ def test_index_reads_each_record_once(tmp_path, monkeypatch, record):
     with monkeypatch.context() as patch:
         patch.setattr(store.json, "loads", lambda *_: pytest.fail("没变的记录不该重读"))
         assert store.list_index() == first
-    (tmp_path / f"{record.decision_id}.json").unlink()
+    path = tmp_path / f"{record.decision_id}.json"
+    path.write_text(record.model_copy(update={"conclusion": "换了依据之后的结论"}).model_dump_json(), encoding="utf-8")
+    os.utime(path, (2_000_000, 2_000_000))
+    assert [row["conclusion"] for row in store.list_index()] == ["换了依据之后的结论"]
+    path.unlink()
     assert store.list_index() == [], "淘汰的记录立刻从索引消失"
+    assert path not in store._index_rows, "内存里也不留，否则换着参数跑会一直涨"
 
 
 def test_ledger_is_bounded_but_never_drops_backfilled_history(tmp_path, monkeypatch, record):
@@ -340,6 +386,15 @@ def test_nobody_ever_reads_a_half_written_file(which, tmp_path, monkeypatch, rec
     monkeypatch.setattr(Path, "write_text", in_two_halves)
     write()
     assert looks == [None] and json.loads(final.read_text(encoding="utf-8"))
+
+
+def test_two_writers_never_share_a_temporary_file(tmp_path, monkeypatch):
+    """临时名固定时，两个写者同时写，先写完的会把别人写到一半的内容换上去。"""
+    swapped, swap = [], os.replace
+    monkeypatch.setattr(store.os, "replace", lambda src, dst: (swapped.append(src), swap(src, dst)))
+    for text in ("first", "second"):
+        store.atomic_write(tmp_path / "x.json", text)
+    assert len(set(swapped)) == 2
 
 
 def test_full_disk_still_returns_the_result_and_leaves_no_debris(tmp_path, monkeypatch, record):
