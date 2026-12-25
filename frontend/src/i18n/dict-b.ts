@@ -113,6 +113,7 @@ export const dictB: Record<string, string> = {
   '交易次数': 'Trades',
   '近期交易': 'Recent Trades',
   '近两年无成交记录': 'No trades in the past two years',
+  '持有中': 'Open',
   '开仓': 'Opened',
   '平仓': 'Closed',
   '方向': 'Direction',

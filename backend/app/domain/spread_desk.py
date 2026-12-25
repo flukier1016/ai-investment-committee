@@ -6,9 +6,11 @@
 一套仓位、一套口径：页面上的腿、总敞口和叠加净值都来自同一次逐日模拟。
 - 比价 = long 腿 / short 腿。z ≥ 1.5 做收敛（空 long 腿、多 short 腿），
   z ≤ −1.5 做走阔（方向相反）；z 回到 0.5 以内或越过它即平仓。
-- 每个策略两腿名义合计占组合净值 10%，按开仓日可见的 120 日波动率倒数分配，
-  持有期内不调整。
+- 每个策略两腿名义合计占组合净值 10%，按开仓日可见的 120 日波动率倒数分配；
+  持有期内每日损益都按这组固定名义计算，不随价格漂移。
 - 当日收盘定仓，下一交易日起计损益；开仓、平仓各按成交名义收取 10bp。
+- 从能算出 z 的第一天起连续模拟，页面只取最近 504 个交易日：如果窗口从空仓开始，
+  窗口之前就开着的仓位会凭空消失。
 """
 
 from __future__ import annotations
@@ -50,7 +52,8 @@ class DeskSimulation:
     pnl: pd.Series
     position: int = 0                       # +1 做走阔（多比价）/ −1 做收敛（空比价）/ 0 空仓
     legs: tuple[float, float] = (0.0, 0.0)  # (long 腿, short 腿) 的带符号名义
-    trades: list[dict] = field(default_factory=list)
+    trades: list[dict] = field(default_factory=list)  # 已平仓的交易
+    open_trade: dict | None = None          # 期末仍持有的交易，closed 为空
 
 
 def _zscore(ratio: pd.Series) -> pd.Series:
@@ -73,30 +76,37 @@ def _direction_label(position: int) -> str:
 
 def _simulate(z: pd.Series, pair_ret: pd.DataFrame, shares: pd.DataFrame) -> DeskSimulation:
     """z 穿越开平仓的逐日损益；三个输入同索引，列顺序为 (long 腿, short 腿)。"""
-    sim = DeskSimulation(pnl=pd.Series(0.0, index=z.index))
+    days, z_values = z.index, z.to_numpy()
+    returns, share_values = pair_ret.to_numpy(), shares.to_numpy()
+    pnl = np.zeros(len(days))
+    sim = DeskSimulation(pnl=pd.Series(dtype=float))
     entry = 0
-    for i, day in enumerate(z.index):
-        zv = float(z.iloc[i])
+
+    def trade(last: int, closed: str | None) -> dict:
+        return {"opened": days[entry].date().isoformat(), "closed": closed,
+                "direction": _direction_label(sim.position),
+                "pnl_bps": round(float(pnl[entry:last + 1].sum()) * 10_000, 1)}
+
+    for i, zv in enumerate(z_values):
         if sim.position:  # 昨日收盘的仓位 × 今日收益
-            sim.pnl.iloc[i] += float(np.dot(sim.legs, pair_ret.iloc[i]))
+            pnl[i] += float(np.dot(sim.legs, returns[i]))
         if np.isnan(zv):
             continue
         if sim.position:
             # 回到平仓带，或一天之内直接越过平仓带，都要平仓
             if sim.position * zv >= -Z_CLOSE:
-                sim.pnl.iloc[i] -= COST_PER_SIDE * GROSS_PER_STRATEGY
-                sim.trades.append({
-                    "opened": z.index[entry].date().isoformat(),
-                    "closed": day.date().isoformat(),
-                    "direction": _direction_label(sim.position),
-                    "pnl_bps": round(float(sim.pnl.iloc[entry:i + 1].sum()) * 10_000, 1)})
+                pnl[i] -= COST_PER_SIDE * GROSS_PER_STRATEGY
+                sim.trades.append(trade(i, days[i].date().isoformat()))
                 sim.position, sim.legs = 0, (0.0, 0.0)
-        elif abs(zv) >= Z_OPEN and shares.iloc[i].notna().all():
+        elif abs(zv) >= Z_OPEN and not np.isnan(share_values[i]).any():
             sim.position, entry = (-1 if zv > 0 else 1), i
-            long_share, short_share = (float(v) for v in shares.iloc[i])
-            sim.legs = (sim.position * GROSS_PER_STRATEGY * long_share,
-                        -sim.position * GROSS_PER_STRATEGY * short_share)
-            sim.pnl.iloc[i] -= COST_PER_SIDE * GROSS_PER_STRATEGY
+            long_share, short_share = share_values[i]
+            sim.legs = (float(sim.position * GROSS_PER_STRATEGY * long_share),
+                        float(-sim.position * GROSS_PER_STRATEGY * short_share))
+            pnl[i] -= COST_PER_SIDE * GROSS_PER_STRATEGY
+    sim.pnl = pd.Series(pnl, index=days)
+    if sim.position:
+        sim.open_trade = trade(len(days) - 1, None)
     return sim
 
 
@@ -117,24 +127,25 @@ def desk_report(asof: str) -> dict:
         zv = float(z.iloc[-1])
         if np.isnan(zv):
             continue
-        window = z.iloc[-SIM_WINDOW:]
-        sim = _simulate(window, pair.pct_change().loc[window.index].fillna(0.0),
-                        _leg_shares(pair).loc[window.index])
-        ann = float(sim.pnl.mean() * 252)
-        vol = float(sim.pnl.std(ddof=1) * np.sqrt(252))
+        sim = _simulate(z, pair.pct_change().fillna(0.0), _leg_shares(pair))
+        pnl = sim.pnl.iloc[-SIM_WINDOW:]
+        first_day = pnl.index[0].date().isoformat()
+        trades = [t for t in sim.trades if t["closed"] >= first_day]
+        ann = float(pnl.mean() * 252)
+        vol = float(pnl.std(ddof=1) * np.sqrt(252))
         sharpe = ann / vol if vol > 0 else 0.0
         state = _state(sim.position, zv)
         strategies.append({
             **s, "z": round(zv, 2), "state": state, "position": sim.position,
             "legs": {s["long"]: round(sim.legs[0], 4), s["short"]: round(sim.legs[1], 4)},
             "trailing_2y": {"sharpe": round(sharpe, 2), "ann": round(ann, 4),
-                            "trades": len(sim.trades)},
-            "recent_trades": sim.trades[-3:],
+                            "trades": len(trades)},
+            "recent_trades": trades[-3:] + ([sim.open_trade] if sim.open_trade else []),
         })
         scoreboard.append({"id": s["id"], "name": s["name"], "sharpe": round(sharpe, 2),
-                           "ann_bps": round(ann * 10_000), "trades": len(sim.trades),
+                           "ann_bps": round(ann * 10_000), "trades": len(trades),
                            "state": state})
-        overlay_pnl = sim.pnl if overlay_pnl is None else overlay_pnl.add(sim.pnl, fill_value=0.0)
+        overlay_pnl = pnl if overlay_pnl is None else overlay_pnl.add(pnl, fill_value=0.0)
 
     if overlay_pnl is None:
         overlay_pnl = pd.Series(dtype=float)

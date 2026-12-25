@@ -105,6 +105,37 @@ def test_open_position_pnl_can_be_replayed_from_prices_and_legs():
     assert {s["id"] for s in STRATEGIES} == {s["id"] for s in today["strategies"]}
 
 
+def test_positions_opened_before_the_window_are_not_forgotten():
+    """窗口只截取展示：2021 年开的仓到 2022 年 10 月还拿着，不能因为窗口从空仓开始就漏掉。"""
+    def cn_us(asof: str) -> dict:
+        return next(s for s in desk_report(asof)["strategies"] if s["id"] == "s4_cn_us_10y")
+
+    held = [cn_us(asof) for asof in ("2021-12-31", "2022-06-30", "2022-10-14")]
+    assert all(s["position"] != 0 for s in held)
+    trades = [s["recent_trades"][-1] for s in held]
+    assert {t["opened"] for t in trades} == {trades[0]["opened"]}, "同一笔交易的开仓日不随 as-of 变"
+    assert trades[0]["opened"] < "2021-12-31" and all(t["closed"] is None for t in trades)
+    # 有未平仓交易的策略，最后一行就是它；空仓的策略每一行都已平仓
+    for asof in HISTORY:
+        for s in desk_report(asof)["strategies"]:
+            is_open = [t["closed"] is None for t in s["recent_trades"]]
+            assert is_open.count(True) == abs(s["position"]) and not any(is_open[:-1])
+
+
+@pytest.mark.parametrize("earlier,later", [("2024-06-28", "2024-12-31"), ("2025-12-31", "2026-07-09")])
+def test_past_trades_do_not_depend_on_when_you_look(earlier, later):
+    before = {s["id"]: s["recent_trades"] for s in desk_report(earlier)["strategies"]}
+    after = {s["id"]: s["recent_trades"] for s in desk_report(later)["strategies"]}
+    shared = 0
+    for name, trades in after.items():
+        known = {t["opened"]: t for t in before[name] if t["closed"]}
+        for trade in trades:
+            if trade["opened"] in known:
+                assert trade == known[trade["opened"]]
+                shared += 1
+    assert shared >= 1
+
+
 def test_lower_volatility_leg_gets_the_larger_share():
     steps = np.where(np.arange(200) % 2, 1.0, -1.0)
     pair = pd.DataFrame({"calm": np.exp(np.cumsum(.01 * steps)), "wild": np.exp(np.cumsum(.03 * steps))})

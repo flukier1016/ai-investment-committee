@@ -10,7 +10,7 @@ import { t, tf, usePrefs } from '../prefs'
 
 interface DeskTrade {
   opened: string
-  closed: string
+  closed: string | null
   direction: string
   pnl_bps: number
 }
@@ -253,7 +253,7 @@ export default function SpreadDeskPage() {
                                     {s.recent_trades.map((tr, i) => (
                                       <tr key={i}>
                                         <td className="mono">{tr.opened}</td>
-                                        <td className="mono">{tr.closed}</td>
+                                        <td className="mono">{tr.closed ?? t('持有中')}</td>
                                         <td>{t(tr.direction)}</td>
                                         <td className={`mono ${tr.pnl_bps >= 0 ? 'pos' : 'neg'}`}>{fmtBps(tr.pnl_bps)}</td>
                                       </tr>
