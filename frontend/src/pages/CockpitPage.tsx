@@ -65,7 +65,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
       valueFormatter: (v: unknown) => (typeof v === 'number' ? v.toFixed(4) : '—'),
     },
     legend: { top: 0, data: [t('委员会组合'), t('60·40 基准')] },
-    grid: { left: 8, right: 14, top: 34, bottom: 6, containLabel: true },
+    grid: { left: 8, right: 36, top: 34, bottom: 6, containLabel: true },
     xAxis: { type: 'category', data: data.nav?.dates ?? [], boundaryGap: false },
     yAxis: {
       type: 'value',

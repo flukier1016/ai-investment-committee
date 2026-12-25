@@ -55,7 +55,6 @@ export const dictCore: Record<string, string> = {
   '权重生成路径': 'HOW WEIGHTS ARE BUILT',
   '第一层': 'Layer 1', '第二层': 'Layer 2', '第三层': 'Layer 3',
   '战术偏离 + 观点整合': 'Tactical Tilts + View Fusion',
-  '条观点': ' views',
   '唯一战略方法，生成 5 大类与 7 个细分桶的底仓先验。': 'The only strategic method; generates the 5-class / 7-bucket base prior.',
   '三种战术方法生成方向、收益与置信度观点，经 Black-Litterman Model 融合后，转成相对 Risk Parity 底仓的增减。':
     'Three tactical methods produce direction, return and confidence views; the Black-Litterman Model fuses them into tilts vs the Risk Parity base.',

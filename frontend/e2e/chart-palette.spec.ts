@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 
 const src = (rel: string) =>
   readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), 'utf8')
@@ -122,4 +122,27 @@ test('免交易带画在 1.5%，正好在 1% 和 2% 的中间', async ({ page })
   const [one, onePointFive, two] = [await lineY(0.01), await lineY(0.015), await lineY(0.02)]
   expect(one - two).toBeGreaterThan(20)
   expect(Math.abs(onePointFive - (one + two) / 2)).toBeLessThanOrEqual(1.5)
+})
+
+/** 落在画布最边上一圈像素里的笔画：有就说明文字或图形被画布边缘切掉了。 */
+const cutByEdge = (canvas: Locator) => canvas.evaluate((node) => {
+  const { width, height } = node as HTMLCanvasElement
+  const context = (node as HTMLCanvasElement).getContext('2d')!
+  return [[0, 0, 1, height], [width - 1, 0, 1, height], [0, 0, width, 1], [0, height - 1, width, 1]]
+    .some(([x, y, w, h]) => context.getImageData(x, y, w, h).data.some((value, i) => i % 4 === 3 && value > 40))
+})
+
+test('图表的刻度文字不被画布边缘切掉', async ({ context }) => {
+  test.setTimeout(120_000)
+  await Promise.all(['/cockpit', '/backtest', '/daily', '/scenarios', '/spread-desk'].map(async (path) => {
+    const page = await context.newPage()
+    await page.goto(path)
+    const charts = page.locator('.app-card canvas')
+    await expect(charts.first()).toBeVisible({ timeout: 45_000 })
+    for (const width of [390, 820, 1024, 1366, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.waitForTimeout(400) // 画布跟着容器重画
+      for (const chart of await charts.all()) expect.soft(await cutByEdge(chart), `${path} @ ${width}px`).toBe(false)
+    }
+  }))
 })

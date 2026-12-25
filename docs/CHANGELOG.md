@@ -18,6 +18,9 @@
 
 ## 未发布
 
+- **图表刻度看得全**：驾驶舱净值图和利差台叠加账本在部分宽度下，最右边的日期被画布边缘切掉，现在留足边距。
+  验收：`frontend/e2e/chart-palette.spec.ts::图表的刻度文字不被画布边缘切掉`。
+
 - **决策时点不再写成当天开盘**：决策用的是当天收盘价，记录却盖着 09:30 的时间戳，等于自称提前知道
   收盘；现在只写日期，溯源页显示“某日收盘”。
   验收：`tests/backend/test_property_no_lookahead.py::test_decision_stamp_does_not_predate_the_prices_it_used`。

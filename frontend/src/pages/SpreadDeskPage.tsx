@@ -320,7 +320,7 @@ export default function SpreadDeskPage() {
                 label={t('叠加账本')}
                 height={170}
                 option={{
-                  grid: { left: 44, right: 14, top: 10, bottom: 24 },
+                  grid: { left: 44, right: 36, top: 10, bottom: 24 },
                   tooltip: { trigger: 'axis' },
                   xAxis: {
                     type: 'category',

@@ -22,6 +22,8 @@ const METHOD_INFO: Record<string, { name: string; color: string }> = {
   erp: { name: 'Equity Risk Premium', color: 'var(--method-erp)' },
   black_litterman: { name: 'Black-Litterman Model', color: 'var(--bl)' },
 }
+const viewCount = (n: number) => tf(`${n}条观点`, n === 1 ? '1 view' : `${n} views`)
+
 const MODE_LABELS: Record<string, string> = { demo: '演示模式', backtest: '回测中的一期', daily: '日更中的一天' }
 const LAYER_LABELS: Record<string, string> = { strategic: '战略底仓', tactical: '战术偏离' }
 const VIEW_TYPE_LABELS: Record<string, string> = {
@@ -298,7 +300,7 @@ export default function TracePage() {
                 {tacticalMethods.map((m) => (
                   <div key={m} className="tactical-method" style={{ ['--method-color' as string]: METHOD_INFO[m].color }}>
                     <MethodBadge methodId={m} compact />
-                    <b>{bundle.bl_inputs.views.filter((v) => viewMethodId(v) === m).length}{t('条观点')}</b>
+                    <b>{viewCount(bundle.bl_inputs.views.filter((v) => viewMethodId(v) === m).length)}</b>
                   </div>
                 ))}
               </div>
@@ -471,7 +473,7 @@ export default function TracePage() {
                       open={bucketsExpanded || index === 0}>
                       <summary>
                         <span className="view-bucket-title">{t(bucket.label)}</span>
-                        <span className="view-bucket-meta">{bucketViews.length}{t('条观点')} · {fmtPp(netImpact)}</span>
+                        <span className="view-bucket-meta">{viewCount(bucketViews.length)} · {fmtPp(netImpact)}</span>
                       </summary>
                       <div className="view-bucket-list">
                         {bucketViews.map((view) => {
