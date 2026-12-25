@@ -312,11 +312,11 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
   )
 }
 
-/** 首次访问要跑完全部历史决策才有数：先按同样的版面用“—”占位，数到了页面不跳。 */
+/** 首次访问要跑完全部历史决策才有数：先排好同一份版面，数字用“—”占位，数到了页面不跳。 */
 function OutcomesCard({ scenarioId }: { scenarioId: string }) {
   const { data, error, reload } = useLoad(api.outcomes, scenarioId)
   const fullRow = { gridColumn: '1 / -1' }
-  const pending = t('解算中')
+  const count = (v: number | undefined) => v ?? '—'
   if (error) return <div className="app-card" style={fullRow}><h3>{t('决策命中率（结果账本）')}</h3><LoadError error={error} reload={reload} /></div>
   const methods: Array<[string, string]> = [
     ['tsmom', 'Time Series Momentum'], ['clock', 'Merrill Lynch Investment Clock'], ['erp', 'Equity Risk Premium']]
@@ -324,9 +324,7 @@ function OutcomesCard({ scenarioId }: { scenarioId: string }) {
     <div className="app-card" style={fullRow} aria-busy={!data}>
       <h3>{t('决策命中率（结果账本）')}
         <span className="small" style={{ fontWeight: 400 }}>
-          {data
-            ? <>{tf('默认配置逐月回测', 'Default config, monthly walk-forward')} · {t('已解算')} {data.resolved_count} · {t('待解算')} {data.pending_count} · {t('持有期')} {data.horizon_days}{t('个交易日')}</>
-            : t('正在解算历史结果…')}
+          {tf('默认配置逐月回测', 'Default config, monthly walk-forward')} · {t('已解算')} {count(data?.resolved_count)} · {t('待解算')} {count(data?.pending_count)} · {t('持有期')} {count(data?.horizon_days)}{t('个交易日')}
         </span>
       </h3>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
@@ -336,24 +334,27 @@ function OutcomesCard({ scenarioId }: { scenarioId: string }) {
             <div key={id}>
               <div className="kpi-label">{name}</div>
               <div className="kpi-value">{s ? fmtPct(s.hits / s.total) : '—'}</div>
-              <div className="small">{s ? `${s.hits}/${s.total} ${t('条观点方向命中')}` : data ? t('暂无数据') : pending}</div>
+              <div className="small">{data && !s ? t('暂无数据') : `${count(s?.hits)}/${count(s?.total)} ${t('条观点方向命中')}`}</div>
             </div>
           )
         })}
         <div>
           <div className="kpi-label">{t('象限判断命中率')}</div>
           <div className="kpi-value">{data?.regime_hit_rate != null ? `${(data.regime_hit_rate * 100).toFixed(1)}%` : '—'}</div>
-          <div className="small">{data ? <>{data.regime_calls} {t('次象限判定')}</> : pending}</div>
+          <div className="small">{count(data?.regime_calls)} {t('次象限判定')}</div>
         </div>
         <div>
           <div className="kpi-label">{t('月均α（vs 等权）')}</div>
           <div className="kpi-value" style={data ? { color: signColor(data.avg_alpha_vs_equal ?? 0, 2) } : undefined}>
             {data?.avg_alpha_vs_equal != null ? fmtBp(data.avg_alpha_vs_equal) : '—'}
           </div>
-          <div className="small">{data ? <>{t('胜率')} {data.alpha_win_rate_vs_equal != null ? `${(data.alpha_win_rate_vs_equal * 100).toFixed(0)}%` : '—'}</> : pending}</div>
+          <div className="small">{t('胜率')} {fmtPct(data?.alpha_win_rate_vs_equal, 0)}</div>
         </div>
       </div>
-      <div className="small" style={{ marginTop: 8, minHeight: '2lh', color: 'var(--muted)' }}>{data && t(data.note)}</div>
+      <div className="small outcomes-note">
+        <span style={{ visibility: data ? 'visible' : 'hidden' }}>{t('命中指观点的方向与持有期内相对等权组合的实际超额收益一致；月均 α 未扣交易成本。')}</span>
+        {!data && <span role="status">{t('正在解算历史结果…')}</span>}
+      </div>
     </div>
   )
 }

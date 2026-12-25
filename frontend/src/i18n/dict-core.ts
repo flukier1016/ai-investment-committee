@@ -163,7 +163,8 @@ export const dictCore: Record<string, string> = {
   '输入降级': 'Degraded inputs',
   '决策命中率（结果账本）': 'Decision Hit Rates (Outcomes Ledger)',
   '正在解算历史结果…': 'Resolving historical outcomes…',
-  '解算中': 'Resolving',
+  '命中指观点的方向与持有期内相对等权组合的实际超额收益一致；月均 α 未扣交易成本。':
+    'A hit means the view’s direction matched the realized excess return over the equal-weight portfolio during the holding period; average α is before trading costs.',
   '已解算': 'Resolved', '待解算': 'Pending', '持有期': 'Horizon ', '个交易日': ' trading days',
   '条观点方向命中': 'view calls hit', '暂无数据': 'No data',
   '象限判断命中率': 'Regime Call Hit Rate', '次象限判定': ' regime calls',

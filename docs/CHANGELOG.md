@@ -27,7 +27,7 @@
   `tests/backend/test_property_black_litterman.py::test_views_at_a_limit_equal_textbook_views_with_less_confidence`。
 
 - **归因、投影和业绩公式按定义逐项核对**：原先改错其中一处，只有接口样本会变，说不出错在哪里；现在每一段归因、
-  后验收益、组合波动、投影距离、夏普和换手都在测试里按定义独立重算。同时修正两处：τ 调得很小时权重会跟着变，
+  后验收益、组合波动、投影距离、夏普和换手都在测试里按定义独立重算。同时修正两处：τ 调到千万分之一时权重会跟着变，
   某类资产的上限压到零时观点的资产份额是随机的。溯源页的后验收益标明是相对现金的超额收益。
   验收：`tests/backend/test_property_views.py::test_every_attribution_segment_is_that_views_own_push`、
   `tests/backend/test_property_views.py::test_tau_cancels_out_of_the_weights`、
@@ -71,7 +71,8 @@
   换标签从头看起，往下、往右滑时资产名和观点名都留着，手机上首列收窄，能同时看两列。
   验收：`frontend/e2e/layout-contrast.spec.ts::观点矩阵滑动时标题栏、资产名和观点名都看得到，换标签从头看起`。
 
-- **驾驶舱打开时不再跳版**：命中率首次要算几秒，算完时净值图和漂移图原先会整体换位；现在先按同样的版面占位。
+- **驾驶舱打开时不再跳版**：命中率首次要算几秒，算完时净值图和漂移图原先会整体换位；现在先排好同一份版面，
+  手机上也不跳（英文原先往下移 130 像素），说明改成一句话。
   验收：`frontend/e2e/layout-contrast.spec.ts::命中率还在算的时候，驾驶舱的版面已经定好`。
 
 - **约束配不出来时说明是哪一条**：原先一律提示“单资产上限×资产数 ≥ 债券底仓”，而债券只有 5 只，

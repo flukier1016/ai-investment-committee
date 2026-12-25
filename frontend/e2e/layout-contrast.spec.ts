@@ -188,17 +188,22 @@ test('观点矩阵滑动时标题栏、资产名和观点名都看得到，换�
 })
 
 test('命中率还在算的时候，驾驶舱的版面已经定好', async ({ page }) => {
-  let answer = () => {}
-  const computed = new Promise<void>((resolve) => { answer = resolve })
-  await page.route('**/api/outcomes**', async (route) => { await computed; await route.continue() })
-  await page.setViewportSize({ width: 1366, height: 900 })
-  await open(page, 'cockpit', 'light', 'zh')
-  const chart = page.locator('.app-card', { has: page.getByRole('heading', { name: '净值走势（模拟期）' }) })
-  const before = (await chart.boundingBox())!
-  answer()
-  await expect(page.getByText('条观点方向命中').first()).toBeVisible({ timeout: 45_000 })
-  const after = (await chart.boundingBox())!
-  expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y)).toBeLessThan(8)  // 数字和汉字混排，行高差几个像素
+  for (const [width, lang, title] of [[1366, 'zh', '净值走势（模拟期）'], [390, 'zh', '净值走势（模拟期）'], [390, 'en', 'NAV Trend (Simulated Period)']] as const) {
+    let answer = () => {}
+    const computed = new Promise<void>((resolve) => { answer = resolve })
+    await page.unrouteAll()
+    await page.route('**/api/outcomes**', async (route) => { await computed; await route.continue() })
+    await page.setViewportSize({ width, height: 900 })
+    await open(page, 'cockpit', 'light', lang)
+    const chart = page.locator('.app-card', { has: page.getByRole('heading', { name: title }) })
+    await expect(page.getByRole('status')).toBeVisible()
+    const before = (await chart.boundingBox())!
+    answer()
+    await expect(page.locator('.app-card[aria-busy="false"]')).toBeVisible({ timeout: 45_000 })
+    await expect(page.getByRole('status')).toHaveCount(0)
+    const after = (await chart.boundingBox())!
+    expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y), `${width} ${lang}`).toBeLessThan(8)  // 数字和汉字混排，行高差几个像素
+  }
 })
 
 test('手机上新增的上限行、展开的交易明细都在屏幕里', async ({ page }) => {

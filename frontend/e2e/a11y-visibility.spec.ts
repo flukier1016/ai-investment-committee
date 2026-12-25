@@ -59,6 +59,18 @@ test('工作台打开时背景不可用，Esc 一次只退一层，焦点回到�
   await expect(workbench).toBeVisible()
   await page.mouse.click(6, 6)  // 点卡片外的半透明底也能关
   await expect(workbench).toBeHidden()
+
+  // 连按两下：浏览器刚关掉工作台、页面还没收到通知时，第二下也要关掉抽屉
+  await page.locator('.view-card').first().click()
+  await expect(drawer).toBeVisible()
+  await opener.press('Enter')
+  await expect(workbench).toBeVisible()
+  await page.evaluate(() => {
+    document.querySelector<HTMLDialogElement>('dialog.modal')!.close()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  })
+  await expect(workbench).toBeHidden()
+  await expect(drawer).toBeHidden()
 })
 
 test('从抽屉跳到工作台，直接停在这条观点上', async ({ page }) => {

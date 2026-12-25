@@ -90,12 +90,13 @@ export default function TracePage() {
 
   useEffect(closeAll, [bundle, closeAll])  // 换了决策，上一份的抽屉和弹窗不能留着
 
-  // 抽屉不挡背景，Esc 要自己接；工作台开着时 Esc 归它，由浏览器关，一次只退一层
+  // 抽屉不挡背景，Esc 要自己接；工作台开着时 Esc 归它，由浏览器关，一次只退一层。
+  // 开没开看页面本身：浏览器关掉工作台之后，modalOpen 要晚一点才变
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !modalOpen) closeAll() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog:modal')) closeAll() }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [closeAll, modalOpen])
+  }, [closeAll])
 
   const derived = useMemo(() => {
     if (!bundle) return null

@@ -158,6 +158,10 @@ table.data-table tr.highlight td { background: var(--surface-cool); font-weight:
 /* 展开行里的内容按看得见的宽度排，不跟着整张表撑宽；左右滑表格时留在原地 */
 .table-scroll .row-detail { position: sticky; left: 8px; width: calc(100cqw - 16px); }
 
+/* 命中率说明：还在算的时候先把位置占好，进度写在同一处 */
+.outcomes-note { position: relative; margin-top: 8px; color: var(--muted); }
+.outcomes-note [role='status'] { position: absolute; inset: 0 auto auto 0; }
+
 /* 手机上表格横向滚动：首列不折行并固定，滚到右边仍知道是哪一行 */
 @media (max-width: 640px) {
   .table-scroll table.data-table th { white-space: nowrap; }
