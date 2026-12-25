@@ -18,6 +18,27 @@
 
 ## 未发布
 
+- **风控投影与落库舍入解到位**：投影目标函数的量级只有 1e-9，低于求解器默认容差，
+  会提前停在离最优解最多 4.8 个基点的地方，本来合规的组合也会被挪动 2 个基点并记成
+  风控动作；放大目标后按 KKT 条件核对，误差在 2e-7 以内。6 位舍入改为在约束内完成：
+  残差只给仍有余量的资产，不会把刚好顶在上限的资产推过界（原先 756 组参数里有 32 组
+  越界，最多 2e-6），找不到合法去处就报错。归因闭合改为检查归还残差之前的真实误差，
+  漏记一段观点会报红。阈值标签如实写 7.5%，不再四舍五入成 8%。默认配置的
+  `decision_id` 不变，单资产权重最多变化 1 个基点。
+  验收：`tests/backend/test_property_constraints.py::test_projection_leaves_feasible_portfolios_untouched_and_is_idempotent`、
+  `tests/backend/test_property_constraints.py::test_projection_is_the_nearest_portfolio_not_just_a_compliant_one`、
+  `tests/backend/test_property_constraints.py::test_persisted_weights_never_cross_a_limit`、
+  `tests/backend/test_property_constraints.py::test_rounding_residual_skips_assets_that_are_already_full`、
+  `tests/backend/test_property_constraints.py::test_guardrail_labels_state_the_configured_limit_exactly`。
+
+- **Risk Parity 求解改为循环坐标下降**：原先用数值梯度的 L-BFGS-B 且不检查是否收敛，
+  风险贡献误差约 1e-5，协方差换个单位权重就会变；现在误差在 1e-12 以内，整体缩放
+  严格不变，不收敛就报错。信号推导同时写出投影前后的风险贡献：投影前等于预算，
+  投影到约束集之后中国债券实际约 6.8%（预算 12.5%）、外汇约 29%（预算 25%）。
+  验收：`tests/backend/test_property_risk_parity.py::test_risk_contributions_equal_budgets_and_weights_sum_to_one`、
+  `tests/backend/test_property_risk_parity.py::test_weights_do_not_change_when_covariance_is_rescaled`、
+  `tests/backend/test_property_risk_parity.py::test_strategic_signal_discloses_contributions_before_and_after_projection`。
+
 - **利差台统一仓位口径**：状态、多空腿、总敞口和叠加净值改为同一次逐日模拟的结果。
   原先状态写“做收敛”（应当做空比价）时腿却显示做多分子，没有持仓的策略也计入总
   敞口，净值按每个策略 100% 名义滚动而页面只显示约 10% 的腿，2025 情景近两年净值

@@ -85,7 +85,9 @@ def risk_parity_signal(slice_: MarketSlice, config: AllocationConfig,
                 "shrinkage": config.shrinkage, "cash_floor": config.cash_floor,
                 "structure": "bucket_erc_plus_inverse_vol"},
         inputs=[slice_.input_meta("px:all_27_assets")],
-        derivation=f"桶间风险贡献占比 {detail['bucket_risk_contrib']}；现金战略底仓 {config.cash_floor:.0%}",
+        derivation=f"桶间风险贡献占比 {detail['bucket_risk_contrib']}（投影前，等于风险预算）；"
+                   f"投影到约束集后 {detail['adopted_risk_contrib']}；"
+                   f"现金战略底仓 {config.cash_floor:.0%}",
         source_refs=["px:all_27_assets"],
     )
     return signal, weights, detail

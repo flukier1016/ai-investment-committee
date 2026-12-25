@@ -1,0 +1,99 @@
+"""Risk Parity 数学性质防线。
+
+防止求解器悄悄停在半路：旧实现用数值梯度的 L-BFGS-B 且不检查收敛，风险贡献
+误差到 1e-5 量级，协方差换个单位权重就会变。这里锁定预算相等、合计为 1、
+整体缩放不变、特殊情形的闭式解，以及底仓如实披露投影后的风险贡献。
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from app.domain import universe
+from app.domain.covariance import shrunk_covariance
+from app.domain.market_data import load_slice
+from app.domain.risk_parity import (
+    INTRA_BUCKET_CAP,
+    RISK_BUDGETS,
+    _capped_inverse_vol,
+    _risk_budget_weights,
+    risk_contributions,
+    strategic_weights,
+)
+
+
+def _random_covariance(rng: np.random.Generator, n: int) -> np.ndarray:
+    """波动率跨约 50 倍、相关性任意的正定协方差。"""
+    factor = rng.normal(size=(n, n + 3))
+    scale = np.diag(np.exp(rng.uniform(-3, 1, n)))
+    return scale @ factor @ factor.T @ scale / (n + 3)
+
+
+@pytest.mark.parametrize("seed", range(25))
+def test_risk_contributions_equal_budgets_and_weights_sum_to_one(seed):
+    rng = np.random.default_rng(seed)
+    n = int(rng.integers(2, 9))
+    sigma, budgets = _random_covariance(rng, n), rng.dirichlet(np.ones(n) * 3)
+    weights = _risk_budget_weights(sigma, budgets)
+    assert weights.sum() == pytest.approx(1.0, abs=1e-12)
+    assert (weights > 0).all()
+    np.testing.assert_allclose(risk_contributions(weights, sigma), budgets, atol=1e-10)
+
+
+@pytest.mark.parametrize("scale", [1e-6, 1 / 252, 1e-2, 1e2, 1e6])
+def test_weights_do_not_change_when_covariance_is_rescaled(scale):
+    sigma = _random_covariance(np.random.default_rng(7), 6)
+    budgets = np.array(list(RISK_BUDGETS.values()))
+    np.testing.assert_allclose(_risk_budget_weights(sigma * scale, budgets),
+                               _risk_budget_weights(sigma, budgets), atol=1e-12)
+
+
+def test_equal_budgets_match_closed_forms():
+    # 两资产等预算：权重与相关系数无关，恒为波动率倒数之比（20% 与 5% → 1:4）
+    for rho in (-0.9, 0.0, 0.6):
+        sigma = np.array([[0.04, rho * 0.01], [rho * 0.01, 0.0025]])
+        np.testing.assert_allclose(_risk_budget_weights(sigma, np.array([0.5, 0.5])),
+                                   [0.2, 0.8], atol=1e-10)
+    # 对角协方差：wᵢ ∝ √bᵢ / σᵢ
+    vols, budgets = np.array([0.1, 0.2, 0.4]), np.array([0.5, 0.3, 0.2])
+    expected = np.sqrt(budgets) / vols
+    np.testing.assert_allclose(_risk_budget_weights(np.diag(vols ** 2), budgets),
+                               expected / expected.sum(), atol=1e-10)
+
+
+def test_solver_fails_loudly_on_unusable_input():
+    with pytest.raises(ValueError, match="对角"):
+        _risk_budget_weights(np.diag([0.04, 0.0]), np.array([0.5, 0.5]))
+    with pytest.raises(ValueError, match="有限"):
+        _risk_budget_weights(np.array([[0.04, np.nan], [np.nan, 0.01]]), np.array([0.5, 0.5]))
+    with pytest.raises(ValueError, match="为正"):
+        _risk_budget_weights(np.diag([0.04, 0.01]), np.array([1.0, 0.0]))
+    with pytest.raises(RuntimeError, match="未收敛"):
+        _risk_budget_weights(_random_covariance(np.random.default_rng(1), 6),
+                             np.array(list(RISK_BUDGETS.values())), max_sweeps=1)
+
+
+def test_intra_bucket_inverse_vol_respects_cap_and_sums_to_one():
+    weights = _capped_inverse_vol({"bill": 0.001, "bond": 0.05, "credit": 0.04}, INTRA_BUCKET_CAP)
+    assert weights["bill"] == pytest.approx(INTRA_BUCKET_CAP)
+    assert sum(weights.values()) == pytest.approx(1.0, abs=1e-12)
+    # 未触顶的资产之间仍按波动率倒数分配
+    assert weights["credit"] / weights["bond"] == pytest.approx(0.05 / 0.04)
+
+
+def test_strategic_signal_discloses_contributions_before_and_after_projection(record, config):
+    slice_, order = load_slice("2026-07-09"), universe.asset_ids()
+    sigma = shrunk_covariance(slice_.prices, order, config.cov_window_days, config.shrinkage)
+    _, detail = strategic_weights(slice_.prices, config.cov_window_days, config.cash_floor,
+                                  sigma_assets=sigma, asset_order=order, config=config)
+    assert detail["bucket_risk_contrib"] == RISK_BUDGETS
+    # 投影后的数字必须能由落库底仓独立复算，且确实偏离了风险预算
+    prior = np.array([record.prior.w_strategic[a] for a in order])
+    by_bucket = universe.aggregate_to_buckets(
+        dict(zip(order, risk_contributions(prior, sigma), strict=True)))
+    for bucket, value in detail["adopted_risk_contrib"].items():
+        assert value == pytest.approx(by_bucket[bucket], abs=2e-4)
+    assert abs(detail["adopted_risk_contrib"]["cn_bond"] - RISK_BUDGETS["cn_bond"]) > 0.03
+    derivation = record.signals_by_id[record.input_signals[0]].derivation
+    assert "投影前" in derivation and str(detail["adopted_risk_contrib"]) in derivation

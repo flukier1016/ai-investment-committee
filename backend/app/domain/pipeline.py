@@ -29,11 +29,16 @@ from . import signals as sig_mod
 from . import universe
 from .black_litterman import run_bl
 from .covariance import shrunk_covariance
-from .guardrails import apply_guardrails
+from .guardrails import apply_guardrails, pct_label, round_within_constraints
 from .labels import BUCKET_ZH
 from .market_data import DataError, MarketSlice, load_slice
 from .stance import bucket_stances_from_weights, stance_direction
 from .versioning import code_version
+
+
+# 归因逐段舍入到 6 位后允许的最大残差：每段最多 0.5e-6，一桶不超过十余段。
+# 超过它说明有观点段漏记或重记，不是舍入，闭合校验必须报红。
+ATTRIBUTION_ROUNDING_TOL = 1e-5
 
 
 def _decision_id(slice_: MarketSlice, scenario_id: str, config: AllocationConfig,
@@ -124,7 +129,7 @@ def run_decision(scenario_id: str, asof: str, config: AllocationConfig,
         if l == 0.0 and lr != 0.0:
             deriv += f"；联合融合中被同资产更强观点支配（原始 λ={lr:+.4f}），按方向纪律未采纳"
         elif abs(l) < abs(lr):
-            deriv += f"；原始 λ={lr:+.4f} 超出单观点倾斜上限 ±{config.max_view_tilt:.0%}，截断为 {l:+.4f}"
+            deriv += f"；原始 λ={lr:+.4f} 超出单观点倾斜上限 ±{pct_label(config.max_view_tilt)}，截断为 {l:+.4f}"
         annotated.append(v.model_copy(update={"lam": round(l, 6), "lam_raw": round(lr, 6),
                                               "derivation": deriv}))
     views = annotated
@@ -132,13 +137,9 @@ def run_decision(scenario_id: str, asof: str, config: AllocationConfig,
     # L3 风控投影
     w_final, actions = apply_guardrails(bl.w_uncon, sigma, asset_order, config)
 
-    # 落库权重取 6 位小数；用最大余数法归还舍入残差，保证 27 资产严格加总为 1，
+    # 落库权重取 6 位小数：在约束内舍入，27 资产合计恰为 1 且不因舍入越界；
     # 桶与大类一律从舍入后的明细聚合，三层闭合一致。
-    target_map = {a: round(float(w), 6) for a, w in zip(asset_order, w_final)}
-    resid = round(1.0 - sum(target_map.values()), 9)
-    if abs(resid) > 0:
-        largest = max(target_map, key=lambda k: target_map[k])
-        target_map[largest] = round(target_map[largest] + resid, 9)
+    target_map = round_within_constraints(w_final, asset_order, config)
 
     # 归因：prior + Σ 观点段 + 风控段 = target（按桶严格闭合）
     prior_b = _bucket_agg(w_prior, asset_order)
@@ -148,7 +149,8 @@ def run_decision(scenario_id: str, asof: str, config: AllocationConfig,
         persisted_prior_b, target_b, universe.bucket_ids())
     uncon_b = _bucket_agg(bl.w_uncon, asset_order)
     attribution: dict[str, dict[str, float]] = {}
-    for bi, b in enumerate(universe.bucket_ids()):
+    attribution_residual = 0.0  # 归还前的最大舍入残差：闭合校验用它，而不是修补后的恒等式
+    for b in universe.bucket_ids():
         entry: dict[str, float] = {"prior": round(prior_b[b], 6)}
         for v, contrib in zip(views, bl.view_contribs):
             cb = _bucket_agg(contrib, asset_order)[b]
@@ -159,6 +161,7 @@ def run_decision(scenario_id: str, asof: str, config: AllocationConfig,
             entry["guardrail"] = round(g, 6)
         # 数值残差归入最大段，保证展示层闭合
         resid = target_b[b] - sum(entry.values())
+        attribution_residual = max(attribution_residual, abs(resid))
         if abs(resid) > 1e-9:
             largest = max(entry, key=lambda k: abs(entry[k]))
             entry[largest] = round(entry[largest] + resid, 9)
@@ -183,9 +186,10 @@ def run_decision(scenario_id: str, asof: str, config: AllocationConfig,
         "weight_sum_assets": round(sum(target_map.values()), 8),
         "weight_sum_buckets": round(sum(target_b.values()), 8),
         "weight_sum_classes": round(sum(class_w.values()), 8),
-        "attribution_closure": all(
+        "attribution_closure": attribution_residual < ATTRIBUTION_ROUNDING_TOL and all(
             abs(sum(attribution[b].values()) - target_b[b]) < 1e-6
             for b in target_b),
+        "attribution_residual_max": round(attribution_residual, 9),
         "views_have_sources": all(bool(v.source_signal_ids) for v in views),
         "omega_positive": all(v.Omega > 0 for v in views),
         "p_q_omega_rows": len(views),

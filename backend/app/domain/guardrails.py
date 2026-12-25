@@ -1,11 +1,12 @@
 """L3 风控闸门：把无约束 BL 目标投影到约束集内（CVXPY）。
 
-设计：min (w − w_uncon)ᵀ Σ (w − w_uncon)
+设计：min (w − w_uncon)ᵀ (Σ + εI) (w − w_uncon)，ε = 0.002
       s.t. 长期约束集（long-only、单资产上限、桶/大类上限、债券底仓、
            波动预算、权重闭合）。
 无约束目标本身可行时解就是它本身（风控段为 0），
-被裁剪时给出离它最近（协方差度量）的合规组合——
+被裁剪时给出离它最近（上述度量）的合规组合——
 「风控只裁剪、不重定向」，裁剪量单独入账，归因仍闭合。
+落库前的 6 位舍入也在约束内完成（round_within_constraints）。
 """
 
 from __future__ import annotations
@@ -18,10 +19,21 @@ from ..schemas.decision import GuardrailAction
 from . import universe
 
 TOL = 1e-6
+METRIC_RIDGE = 2e-3          # 投影度量 Σ + εI 的 ε
+# 投影目标的量级只有 1e-9 左右，低于求解器默认容差：不放大就会提前停在离最优解
+# 几个基点的地方，可行组合也会被挪动。放大不改变最优解，只让容差起作用
+# （按 KKT 条件核对，权重误差从 2e-4 降到 2e-7 以内）。
+OBJECTIVE_SCALE = 1e6
+WEIGHT_UNITS = 1_000_000     # 落库精度：1 个单位 = 1e-6 权重
 
 
 class InfeasibleConstraintsError(ValueError):
     """约束集不可行：宁可响亮失败，也不输出和≠1 或越界的权重。"""
+
+
+def pct_label(value: float) -> str:
+    """阈值的百分比写法：整数不带小数，7.5% 不会被写成 8%。"""
+    return f"{value * 100:.4g}%"
 
 
 def _short_name(asset_id: str) -> str:
@@ -68,8 +80,8 @@ def project(w_target: np.ndarray, sigma: np.ndarray, asset_order: list[str],
         cp.sum(w[bond]) >= config.bond_floor,
     ]
     if vol_cap:
-        constraints.append(cp.quad_form(w, cp.psd_wrap(sigma)) <= config.target_vol ** 2)
-    metric = sigma + 2e-3 * np.eye(n)
+        constraints.append(cp.quad_form(w, cp.psd_wrap(sigma / config.target_vol ** 2)) <= 1)
+    metric = OBJECTIVE_SCALE * (sigma + METRIC_RIDGE * np.eye(n))
     problem = cp.Problem(cp.Minimize(cp.quad_form(w - w_target, cp.psd_wrap(metric))), constraints)
     problem.solve(solver=cp.CLARABEL)
     if w.value is None or problem.status not in ("optimal", "optimal_inaccurate"):
@@ -78,6 +90,68 @@ def project(w_target: np.ndarray, sigma: np.ndarray, asset_order: list[str],
             "请检查单资产上限×资产数 ≥ 债券底仓等约束是否自洽")
     w_proj = np.maximum(np.asarray(w.value).flatten(), 0.0)
     return w_proj / w_proj.sum()
+
+
+def _group_members(asset_order: list[str]) -> dict[str, list[int]]:
+    bucket_map = universe.bucket_of()
+    class_map = universe.class_of_bucket()
+    return {
+        "cn_equity": [i for i, a in enumerate(asset_order) if bucket_map[a] == "cn_equity"],
+        "equity": [i for i, a in enumerate(asset_order) if class_map[bucket_map[a]] == "equity"],
+        "bond": [i for i, a in enumerate(asset_order) if class_map[bucket_map[a]] == "bond"],
+    }
+
+
+def round_within_constraints(weights: np.ndarray, asset_order: list[str],
+                             config: AllocationConfig) -> dict[str, float]:
+    """舍入到 6 位小数：合计恰为 1，且不因舍入越过单资产、桶、大类的上下限。
+
+    全程用整数单位运算。先四舍五入，再修复被舍入推过界的分组，最后把合计残差
+    交给仍有余量的最大权重资产（通常是现金）；没有合法去处时响亮失败，不硬塞。
+    """
+    exact = np.asarray(weights, dtype=float) * WEIGHT_UNITS
+    # +1e-3 个单位只吸收浮点表示误差（0.1×1e6 可能是 99999.999…），远小于 1 个单位
+    caps = np.floor(asset_caps(asset_order, config) * WEIGHT_UNITS + 1e-3).astype(int)
+    units = np.clip(np.rint(exact).astype(int), 0, np.maximum(caps, 0))
+    groups = _group_members(asset_order)
+    ceilings = [
+        (groups["cn_equity"], int(np.floor(config.cn_equity_cap * WEIGHT_UNITS + 1e-3))),
+        (groups["equity"], int(np.floor(config.equity_class_cap * WEIGHT_UNITS + 1e-3))),
+    ]
+    bond = groups["bond"]
+    bond_floor = int(np.ceil(config.bond_floor * WEIGHT_UNITS - 1e-3))
+
+    for members, ceiling in ceilings:
+        while units[members].sum() > ceiling:
+            i = max((m for m in members if units[m] > 0), key=lambda m: (units[m] - exact[m], -m))
+            units[i] -= 1
+    while units[bond].sum() < bond_floor:
+        room = [m for m in bond if units[m] < caps[m]]
+        if not room:
+            raise InfeasibleConstraintsError("6 位舍入后债券底仓无法满足：债券资产已全部触及上限")
+        i = max(room, key=lambda m: (exact[m] - units[m], -m))
+        units[i] += 1
+
+    residual = WEIGHT_UNITS - int(units.sum())
+    for i in sorted(range(len(units)), key=lambda m: (-units[m], m)):
+        if residual == 0:
+            break
+        if residual > 0:
+            room = int(caps[i] - units[i])
+            for members, ceiling in ceilings:
+                if i in members:
+                    room = min(room, ceiling - int(units[members].sum()))
+            step = min(residual, max(room, 0))
+        else:
+            room = int(units[i])
+            if i in bond:
+                room = min(room, int(units[bond].sum()) - bond_floor)
+            step = -min(-residual, max(room, 0))
+        units[i] += step
+        residual -= step
+    if residual != 0:
+        raise InfeasibleConstraintsError("6 位舍入后找不到同时满足全部上下限且合计为 1 的权重")
+    return {a: int(u) / WEIGHT_UNITS for a, u in zip(asset_order, units)}
 
 
 def apply_guardrails(w_uncon: np.ndarray, sigma: np.ndarray, asset_order: list[str],
@@ -106,22 +180,22 @@ def apply_guardrails(w_uncon: np.ndarray, sigma: np.ndarray, asset_order: list[s
                         triggered=bool((w_uncon < -TOL).any()),
                         detail="无约束目标出现负权重，已投影回多头区" if (w_uncon < -TOL).any()
                         else "所有明细资产目标权重均不低于 0"),
-        GuardrailAction(rule=f"single_asset_cap_{config.single_asset_cap:.0%}", label="单一资产上限",
+        GuardrailAction(rule=f"single_asset_cap_{pct_label(config.single_asset_cap)}", label="单一资产上限",
                         triggered=bool((w_uncon > caps + TOL).any()),
                         detail=f"最接近上限：{_short_name(asset_order[max_asset_i])} "
-                               f"{w_final[max_asset_i]:.1%}（上限 {caps[max_asset_i]:.1%}）"),
-        GuardrailAction(rule=f"max_cn_equity_{config.cn_equity_cap:.0%}", label="中国股票桶上限",
+                               f"{w_final[max_asset_i]:.1%}（上限 {pct_label(caps[max_asset_i])}）"),
+        GuardrailAction(rule=f"max_cn_equity_{pct_label(config.cn_equity_cap)}", label="中国股票桶上限",
                         triggered=bool(sum(w_uncon[i] for i in cn_eq) > config.cn_equity_cap + TOL),
-                        detail=f"中国股票 {cn_eq_w:.1%}，上限 {config.cn_equity_cap:.0%}"),
-        GuardrailAction(rule=f"max_equity_{config.equity_class_cap:.0%}", label="权益大类上限",
+                        detail=f"中国股票 {cn_eq_w:.1%}，上限 {pct_label(config.cn_equity_cap)}"),
+        GuardrailAction(rule=f"max_equity_{pct_label(config.equity_class_cap)}", label="权益大类上限",
                         triggered=bool(sum(w_uncon[i] for i in equity) > config.equity_class_cap + TOL),
-                        detail=f"权益大类 {eq_w:.1%}，上限 {config.equity_class_cap:.0%}"),
-        GuardrailAction(rule=f"bond_floor_{config.bond_floor:.0%}", label="债券底仓下限",
+                        detail=f"权益大类 {eq_w:.1%}，上限 {pct_label(config.equity_class_cap)}"),
+        GuardrailAction(rule=f"bond_floor_{pct_label(config.bond_floor)}", label="债券底仓下限",
                         triggered=bool(sum(w_uncon[i] for i in bond) < config.bond_floor - TOL),
-                        detail=f"债券大类 {bond_w:.1%}，下限 {config.bond_floor:.0%}"),
-        GuardrailAction(rule=f"vol_budget_{config.target_vol:.0%}", label="波动预算",
+                        detail=f"债券大类 {bond_w:.1%}，下限 {pct_label(config.bond_floor)}"),
+        GuardrailAction(rule=f"vol_budget_{pct_label(config.target_vol)}", label="波动预算",
                         triggered=bool(port_vol_uncon > config.target_vol + TOL),
-                        detail=f"组合事前波动 {port_vol_final:.2%}，预算 {config.target_vol:.0%}"
+                        detail=f"组合事前波动 {port_vol_final:.2%}，预算 {pct_label(config.target_vol)}"
                                + (f"（裁剪前 {port_vol_uncon:.2%}）" if port_vol_uncon > config.target_vol else "")),
         GuardrailAction(rule="weight_sum", label="权重闭合",
                         triggered=False,
