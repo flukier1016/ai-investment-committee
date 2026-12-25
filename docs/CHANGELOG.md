@@ -18,6 +18,13 @@
 
 ## 未发布
 
+- **接口样例可重新导出并防过期**：新增 `scripts/export_api_samples.py`，从空存储开始
+  按固定顺序调用真实接口，重写 `docs/api_samples/` 全部 12 份样例；耗时、创建时间和
+  代码版本写成固定值，口径不变时重复导出没有差异。原样例自 7 月起缺少周报立场、
+  账本立场命中率等字段。测试逐字段比较样例与当前接口，过期即失败。
+  验收：`tests/backend/test_api_samples.py::test_samples_match_the_current_api`、
+  `tests/backend/test_api_samples.py::test_comparison_actually_notices_changes`。
+
 - **观点命中与桶立场同一口径**：零超额不算命中。原先看空观点遇到零超额会被记成
   命中，看多则不会；观点方向改用落库的信号倾斜，旧记录仍由 Q 减先验锚反推。
   验收：`tests/backend/test_outcomes_committee.py::test_zero_excess_is_not_a_view_hit_in_either_direction`、
