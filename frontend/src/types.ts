@@ -10,6 +10,14 @@ export interface AssetInfo {
   target: number
 }
 
+/** 资产目录里的一项（/api/meta），不含权重。 */
+export interface AssetOption {
+  id: string
+  name: string
+  short_name: string
+  bucket: string
+}
+
 export interface DisplayBucket {
   id: string
   label: string

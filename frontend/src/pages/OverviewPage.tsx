@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useScenario } from '../scenario'
 import { ScenarioPicker } from '../components/Layout'
 import DecisionLink from '../components/DecisionLink'
+import LoadError from '../components/LoadError'
 import { BUCKET_META, BUCKET_ORDER, CLASS_META, CLASS_ORDER, fmtAsof, fmtDecisionId, fmtPct, fmtPp } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import type { DecisionChecks, GuardrailAction, Scenario } from '../types'
+import { useLoad } from '../useLoad'
 
 interface OverviewData {
   scenario: Scenario
@@ -27,7 +28,7 @@ interface OverviewData {
 
 const QUICK_LINKS = [
   { to: '/trace', label: '决策溯源 · 旗舰', desc: '从数据输入、信号、观点到最终权重的三层全链路溯源' },
-  { to: '/backtest', label: '回测分析', desc: '用当前配置在历史区间执行完整策略回测与归因' },
+  { to: '/backtest', label: '回测分析', desc: '用当前配置逐期重放历史决策，对比基准与换手成本' },
   { to: '/daily', label: '日更驾驶舱', desc: '每日信号变化、权重漂移与调仓建议' },
   { to: '/config', label: '配置', desc: '调整风险参数与约束，重新计算决策' },
 ]
@@ -35,29 +36,8 @@ const QUICK_LINKS = [
 export default function OverviewPage() {
   usePrefs() // 订阅语言/主题切换
   const { scenarioId } = useScenario()
-  const [data, setData] = useState<OverviewData | null>(null)
-  const [err, setErr] = useState<Error | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    setErr(null)
-    api
-      .overview(scenarioId)
-      .then((d) => {
-        if (!cancelled) setData(d as OverviewData)
-      })
-      .catch((e: Error) => {
-        if (!cancelled) setErr(e)
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [scenarioId])
+  const { data: loaded, error, loading, reload } = useLoad(api.overview, scenarioId)
+  const data = loaded as OverviewData | null
 
   return (
     <>
@@ -70,9 +50,9 @@ export default function OverviewPage() {
       </div>
 
       {loading && <div className="loading-block">{t('正在加载总览数据…')}</div>}
-      {!loading && err && <div className="error-block">{t('加载失败：')}{err.message}</div>}
+      {error && <LoadError error={error} reload={reload} />}
 
-      {!loading && !err && data && (
+      {data && (
         <div className="page-grid">
           <KpiRow data={data} />
           <WeightsCard data={data} />
@@ -98,7 +78,7 @@ function KpiRow({ data }: { data: OverviewData }) {
       <div className="app-card">
         <div className="kpi-label">{t('最新决策批次')}</div>
         <div className="kpi-value" style={{ fontSize: 18 }}>{fmtDecisionId(data.decision_id)}</div>
-        <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4 }}>{tf(`${fmtAsof(data.asof)} 生成`, `Generated ${fmtAsof(data.asof)}`)}</div>
+        <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4 }}>{tf('截至', 'As of')} {fmtAsof(data.asof)}</div>
         <div className="mono" style={{ color: 'var(--muted)', marginTop: 2, overflowWrap: 'anywhere' }}><DecisionLink id={data.decision_id} /></div>
       </div>
 
@@ -136,7 +116,7 @@ function KpiRow({ data }: { data: OverviewData }) {
         <div className="kpi-label">{t('闭合状态')}</div>
         <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>
           {allClosed ? (
-            <span className="status-ok">✓ {t('权重/归因/风控 已闭合')}</span>
+            <span className="status-ok">✓ {t('权重与归因已闭合')}</span>
           ) : (
             <span className="status-warn">⚠ {t('存在未闭合校验项')}</span>
           )}
@@ -196,7 +176,7 @@ function WeightsCard({ data }: { data: OverviewData }) {
           return (
             <div
               key={id}
-              style={{ display: 'grid', gridTemplateColumns: '76px minmax(0,1fr) 200px', gap: 10, alignItems: 'center' }}
+              style={{ display: 'grid', gridTemplateColumns: `${tf('64px', '92px')} minmax(0,1fr) ${tf('200px', '170px')}`, gap: 10, alignItems: 'center' }}
             >
               <div style={{ fontSize: 12.5 }}>{t(meta.label)}</div>
               <div title={tf(`${meta.label}：战略底仓 ${fmtPct(prior)} → 目标 ${fmtPct(w)}`, `${t(meta.label)}: strategic base ${fmtPct(prior)} → target ${fmtPct(w)}`)}>

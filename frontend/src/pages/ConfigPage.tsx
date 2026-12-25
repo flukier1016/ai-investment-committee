@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { api, saveConfig, savedConfig } from '../api'
+import { api } from '../api'
+import { CHOICES, LIMITS, saveConfig, savedConfig } from '../config'
 import { useScenario } from '../scenario'
 import { ScenarioPicker } from '../components/Layout'
+import LoadError from '../components/LoadError'
 import { CLASS_META, CLASS_ORDER, fmtAsof, fmtDecisionId, fmtPct, fmtPp } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
-import type { AllocationConfig, DecisionTraceBundle } from '../types'
+import type { AllocationConfig, AssetOption, DecisionTraceBundle } from '../types'
+import { useLoad } from '../useLoad'
 
 // ---------- 本地类型（问卷 fixture 结构以 config_defaults 样例为准，兼容 map/array 两种形态） ----------
 
@@ -24,13 +27,6 @@ interface PType {
   single_asset_cap: number
   bond_floor: number
   rebalance: string
-}
-
-interface AssetOption {
-  id: string
-  name: string
-  short_name: string
-  bucket: string
 }
 
 interface CapRow {
@@ -139,14 +135,15 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   )
 }
 
-/** 数字输入框。min/max 与后端 AllocationConfig 的约束对应。
- *  输入过程中不改写正在打的字（想打 252，会先经过低于下限的 2 和 25）：
+/** 数字输入框。输入过程中不改写正在打的字（想打 252，会先经过低于下限的 2 和 25）：
  *  在范围内立即生效，离开输入框时才把越界的值拉回边界。 */
-function NumberInput({ value, step, min = -Infinity, max = Infinity, onChange }: {
+function NumberInput({ value, step, min, max = Infinity, label, onChange }: {
   value: number
   step?: number
-  min?: number
+  min: number
   max?: number
+  /** 没有可见标签时给读屏用的名称 */
+  label?: string
   onChange: (v: number) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
@@ -154,10 +151,11 @@ function NumberInput({ value, step, min = -Infinity, max = Infinity, onChange }:
   return (
     <input
       type="number"
+      aria-label={label}
       style={inputStyle}
       value={draft ?? value}
       step={step}
-      min={Number.isFinite(min) ? min : undefined}
+      min={min}
       max={Number.isFinite(max) ? max : undefined}
       onChange={(e) => {
         setDraft(e.target.value)
@@ -173,57 +171,33 @@ function NumberInput({ value, step, min = -Infinity, max = Infinity, onChange }:
   )
 }
 
-function PctField({
-  label,
-  value,
-  onChange,
-  step = 0.5,
-  hint,
-  minPct = 0,
-  maxPct = 100,
-}: {
+type NumericField = keyof typeof LIMITS
+
+/** 一个数字参数。scale 是表单单位换算：百分比 100，万元 1/10000。 */
+function NumField({ field, label, form, set, scale = 1, step, unit = '', hint, integer = false }: {
+  field: NumericField
   label: string
-  value: number
-  onChange: (v: number) => void
-  step?: number
+  form: AllocationConfig
+  set: (patch: Partial<AllocationConfig>) => void
+  scale?: number
+  step: number
+  unit?: string
   hint?: string
-  minPct?: number
-  maxPct?: number
+  integer?: boolean
 }) {
-  const rangeHint = `${tf('合法范围', 'Valid range')} ${minPct}% ~ ${maxPct}%${hint ? ` · ${hint}` : ''}`
+  const shown = (v: number) => Number((v * scale).toFixed(4))
+  const [min, max] = LIMITS[field].map(shown)
+  const range = `${tf('可填', 'Allowed')} ${min.toLocaleString('en-US')}${unit} ~ ${max.toLocaleString('en-US')}${unit}`
   return (
-    <Field label={tf(`${label}（%）`, `${label} (%)`)} hint={rangeHint}>
-      <NumberInput value={Number((value * 100).toFixed(4))} step={step} min={minPct} max={maxPct}
-        onChange={(n) => onChange(n / 100)} />
+    <Field label={label} hint={hint ? `${range} · ${hint}` : range}>
+      <NumberInput value={shown(form[field])} step={step} min={min} max={max}
+        onChange={(v) => set({ [field]: Number(((integer ? Math.round(v) : v) / scale).toPrecision(12)) })} />
     </Field>
   )
 }
 
-function NumField({
-  label,
-  value,
-  onChange,
-  step = 0.1,
-  hint,
-  min,
-  max,
-}: {
-  label: string
-  value: number
-  onChange: (v: number) => void
-  step?: number
-  hint?: string
-  min?: number
-  max?: number
-}) {
-  const bounds = min !== undefined || max !== undefined
-    ? `${tf('合法范围', 'Valid range')} ${min ?? '—'} ~ ${max ?? '—'}${hint ? ` · ${hint}` : ''}`
-    : hint
-  return (
-    <Field label={label} hint={bounds}>
-      <NumberInput value={value} step={step} min={min} max={max} onChange={onChange} />
-    </Field>
-  )
+function PctField({ label, step = 0.5, ...rest }: Omit<Parameters<typeof NumField>[0], 'scale' | 'unit' | 'step'> & { step?: number }) {
+  return <NumField label={tf(`${label}（%）`, `${label} (%)`)} scale={100} step={step} unit="%" {...rest} />
 }
 
 const fieldGrid: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }
@@ -232,106 +206,8 @@ const fieldGrid: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat
 
 export default function ConfigPage() {
   usePrefs() // 订阅语言/主题切换
-  const { scenarioId } = useScenario()
-
-  const [defaults, setDefaults] = useState<AllocationConfig | null>(null)
-  const [questions, setQuestions] = useState<PQuestion[]>([])
-  const [types, setTypes] = useState<PType[]>([])
-  const [assets, setAssets] = useState<AssetOption[]>([])
-  const [loadErr, setLoadErr] = useState<Error | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  const [form, setForm] = useState<AllocationConfig | null>(null)
-  const [capRows, setCapRows] = useState<CapRow[]>([])
-
-  const [running, setRunning] = useState(false)
-  const [runErr, setRunErr] = useState<Error | null>(null)
-  const [result, setResult] = useState<DecisionTraceBundle | null>(null)
-
-  const [answers, setAnswers] = useState<(number | null)[]>([])
-  const [myType, setMyType] = useState<PType | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    Promise.all([api.configDefaults(), api.meta()])
-      .then(([cfg, meta]) => {
-        if (cancelled) return
-        const p = cfg.personality as { questionnaire?: PQuestion[]; all_types?: unknown }
-        const qs = p?.questionnaire ?? []
-        setDefaults(cfg.config)
-        setQuestions(qs)
-        setTypes(normalizeTypes(p?.all_types))
-        setAnswers(new Array(qs.length).fill(null))
-        const u = meta.universe as { assets?: AssetOption[] }
-        setAssets(u?.assets ?? [])
-        const base: AllocationConfig = { ...cfg.config, ...(savedConfig() ?? {}) }
-        setForm(base)
-        setCapRows(Object.entries(base.risk_caps_wan ?? {}).map(([asset, wan]) => ({ asset, wan: Number(wan) })))
-      })
-      .catch((e: Error) => {
-        if (!cancelled) setLoadErr(e)
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  const set = (patch: Partial<AllocationConfig>) => setForm((f) => (f ? { ...f, ...patch } : f))
-
-  const buildConfig = (): AllocationConfig | null =>
-    form
-      ? {
-          ...form,
-          risk_caps_wan: Object.fromEntries(capRows.filter((r) => r.asset && r.wan > 0).map((r) => [r.asset, r.wan])),
-        }
-      : null
-
-  const onRun = async () => {
-    const cfg = buildConfig()
-    if (!cfg) return
-    setRunning(true)
-    setRunErr(null)
-    setResult(null)
-    try {
-      const bundle = await api.runDecision(scenarioId, cfg)
-      // 只有后端校验通过的配置才持久化，避免非法配置污染其他页面
-      saveConfig(cfg)
-      setResult(bundle)
-    } catch (e) {
-      setRunErr(e as Error)
-    } finally {
-      setRunning(false)
-    }
-  }
-
-  const onReset = () => {
-    if (defaults) {
-      setForm({ ...defaults })
-      setCapRows(Object.entries(defaults.risk_caps_wan ?? {}).map(([asset, wan]) => ({ asset, wan: Number(wan) })))
-    }
-    saveConfig(null)
-    setResult(null)
-    setRunErr(null)
-  }
-
-  const allAnswered = answers.length > 0 && answers.every((a) => a !== null)
-  const onSubmitQuiz = () => {
-    const code = computeTypeCode(questions, answers)
-    setMyType(types.find((t) => t.type === code) ?? null)
-  }
-
-  const applyType = (t: PType) => {
-    set({
-      target_vol: t.target_vol,
-      max_drawdown_tolerance: t.max_drawdown,
-      single_asset_cap: t.single_asset_cap,
-      bond_floor: t.bond_floor,
-      rebalance: t.rebalance,
-    })
-  }
+  const { data, error, loading, reload } = useLoad(api.configDefaults)
+  const personality = data?.personality as { questionnaire?: PQuestion[]; all_types?: unknown } | undefined
 
   return (
     <>
@@ -344,68 +220,112 @@ export default function ConfigPage() {
       </div>
 
       {loading && <div className="loading-block">{t('正在加载默认配置…')}</div>}
-      {!loading && loadErr && <div className="error-block">{t('加载失败：')}{loadErr.message}</div>}
-
-      {!loading && !loadErr && form && (
-        <div className="page-grid">
-          <div className="page-grid grid-3">
-            <AccountCard form={form} set={set} />
-            <ExecutionCard form={form} set={set} />
-            <ModelCard form={form} set={set} />
-          </div>
-
-          <RiskCard form={form} set={set} />
-
-          <CapsCard capRows={capRows} setCapRows={setCapRows} assets={assets} />
-
-          <ActionCard
-            running={running}
-            onRun={onRun}
-            onReset={onReset}
-            runErr={runErr}
-          />
-
-          {result && <ResultCard result={result} />}
-
-          <QuizCard
-            questions={questions}
-            answers={answers}
-            setAnswers={setAnswers}
-            allAnswered={allAnswered}
-            onSubmit={onSubmitQuiz}
-            myType={myType}
-            form={form}
-            applyType={applyType}
-          />
-
-          <div className="demo-banner">
-            {t('Demo 演示数据 · 非投资建议 · 投资性格问卷为旧版静态页迁移 fixture，仅作展示；其结果只透明映射到风险参数与约束，不改变任何方法的话语权')}
-          </div>
-        </div>
+      {error && <LoadError error={error} reload={reload} />}
+      {data && (
+        <ConfigForm defaults={data.config} questions={personality?.questionnaire ?? []}
+          types={normalizeTypes(personality?.all_types)} />
       )}
     </>
+  )
+}
+
+const toRows = (caps: Record<string, number> = {}): CapRow[] =>
+  Object.entries(caps).map(([asset, wan]) => ({ asset, wan }))
+
+function ConfigForm({ defaults, questions, types }: { defaults: AllocationConfig; questions: PQuestion[]; types: PType[] }) {
+  const { scenarioId, assets } = useScenario()
+  const [form, setForm] = useState<AllocationConfig>(() => ({ ...defaults, ...savedConfig() }))
+  const [capRows, setCapRows] = useState(() => toRows(form.risk_caps_wan))
+  const [running, setRunning] = useState(false)
+  const [runErr, setRunErr] = useState<Error | null>(null)
+  const [result, setResult] = useState<DecisionTraceBundle | null>(null)
+  const [answers, setAnswers] = useState<(number | null)[]>(() => questions.map(() => null))
+  const [myType, setMyType] = useState<PType | null>(null)
+
+  const set = (patch: Partial<AllocationConfig>) => setForm((f) => ({ ...f, ...patch }))
+
+  const onRun = async () => {
+    // 上限为 0 表示剔除该资产，也要带上
+    const config = { ...form, risk_caps_wan: Object.fromEntries(capRows.map((r) => [r.asset, r.wan])) }
+    setRunning(true)
+    setRunErr(null)
+    setResult(null)
+    try {
+      setResult(await api.runDecision(scenarioId, config))
+      // 只保存后端算得通的配置；和默认一样就不算自定义，别的页面不必再提示
+      const custom = Object.entries(defaults).some(([field, value]) =>
+        JSON.stringify(value) !== JSON.stringify(config[field as keyof AllocationConfig]))
+      saveConfig(custom ? config : null)
+    } catch (e) {
+      setRunErr(e as Error)
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  const onReset = () => {
+    setForm(defaults)
+    setCapRows(toRows(defaults.risk_caps_wan))
+    saveConfig(null)
+    setResult(null)
+    setRunErr(null)
+  }
+
+  const applyType = (type: PType) => set({
+    target_vol: type.target_vol,
+    max_drawdown_tolerance: type.max_drawdown,
+    single_asset_cap: type.single_asset_cap,
+    bond_floor: type.bond_floor,
+    rebalance: type.rebalance,
+  })
+
+  return (
+    <div className="page-grid">
+      <div className="page-grid grid-3">
+        <AccountCard form={form} set={set} />
+        <ExecutionCard form={form} set={set} />
+        <ModelCard form={form} set={set} />
+      </div>
+
+      <RiskCard form={form} set={set} />
+
+      <CapsCard capRows={capRows} setCapRows={setCapRows} assets={assets} />
+
+      <ActionCard running={running} onRun={onRun} onReset={onReset} runErr={runErr} />
+
+      {/* 换了情景，上一个情景的结果就不再摆在这里 */}
+      {result?.scenario_id === scenarioId && <ResultCard result={result} />}
+
+      <QuizCard
+        questions={questions}
+        answers={answers}
+        setAnswers={setAnswers}
+        allAnswered={answers.length > 0 && answers.every((a) => a !== null)}
+        onSubmit={() => setMyType(types.find((type) => type.type === computeTypeCode(questions, answers)) ?? null)}
+        myType={myType}
+        form={form}
+        applyType={applyType}
+      />
+
+      <div className="demo-banner">
+        {t('Demo 演示数据 · 非投资建议 · 投资性格问卷为旧版静态页迁移 fixture，仅作展示；其结果只透明映射到风险参数与约束，不改变任何方法的话语权')}
+      </div>
+    </div>
   )
 }
 
 // ---------- 分组卡片 ----------
 
 function AccountCard({ form, set }: { form: AllocationConfig; set: (p: Partial<AllocationConfig>) => void }) {
-  // 与后端 AllocationConfig.currency 契约一致：^(CNY|USD)$
-  const currencies = ['CNY', 'USD']
   return (
     <div className="app-card">
       <h3>{t('账户')}</h3>
       <div style={fieldGrid}>
-        <NumField
-          label={t('本金（万元）')}
-          value={Number((form.principal / 10000).toFixed(2))}
-          step={100}
-          onChange={(v) => set({ principal: v * 10000 })}
-          hint={tf(`即 ${form.principal.toLocaleString('zh-CN')} 元`, `i.e. ${form.principal.toLocaleString('en-US')} yuan`)}
-        />
+        <NumField field="principal" label={t('本金（万元）')} form={form} set={set} scale={1 / 10_000} step={100}
+          hint={tf(`现为 ${form.principal.toLocaleString('zh-CN')} 元`, `now ${form.principal.toLocaleString('en-US')} yuan`)} />
         <Field label={t('计价币种')} hint={t('只随决策存档，不做汇率换算')}>
           <select style={inputStyle} value={form.currency} onChange={(e) => set({ currency: e.target.value })}>
-            {currencies.map((c) => (
+            {CHOICES.currency.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
           </select>
@@ -427,8 +347,8 @@ function ExecutionCard({ form, set }: { form: AllocationConfig; set: (p: Partial
             <option value="quarterly">{t('每季度')}</option>
           </select>
         </Field>
-        <PctField label={t('免动带')} value={form.no_trade_band} step={0.1} minPct={0} maxPct={10} onChange={(v) => set({ no_trade_band: v })} hint={t('日更模拟用；回测按固定周期调仓')} />
-        <NumField label={t('单边成本（基点）')} value={form.cost_bps_per_side} step={1} min={0} max={200} onChange={(v) => set({ cost_bps_per_side: v })} />
+        <PctField field="no_trade_band" label={t('免动带')} form={form} set={set} step={0.1} hint={t('日更模拟用；回测按固定周期调仓')} />
+        <NumField field="cost_bps_per_side" label={t('单边成本（基点）')} form={form} set={set} step={1} />
       </div>
     </div>
   )
@@ -441,11 +361,11 @@ function ModelCard({ form, set }: { form: AllocationConfig; set: (p: Partial<All
       <details>
         <summary style={{ cursor: 'pointer', fontSize: 12.5, color: 'var(--muted)' }}>{t('高级参数（一般无需调整）')}</summary>
         <div style={{ ...fieldGrid, marginTop: 10 }}>
-          <NumField label={t('风险厌恶系数 δ')} value={form.risk_aversion} step={0.1} min={0.5} max={20} onChange={(v) => set({ risk_aversion: v })} />
-          <NumField label={t('先验不确定性 τ')} value={form.tau} step={0.01} min={0.01} max={1} onChange={(v) => set({ tau: v })} hint={t('Ω 随它同比例变化，单独调整不改变权重')} />
-          <PctField label={t('单观点最大倾斜')} value={form.max_view_tilt} step={0.5} minPct={1} maxPct={30} onChange={(v) => set({ max_view_tilt: v })} />
-          <NumField label={t('协方差窗口（交易日）')} value={form.cov_window_days} step={21} min={120} max={1260} onChange={(v) => set({ cov_window_days: Math.round(v) })} />
-          <NumField label={t('协方差收缩系数')} value={form.shrinkage} step={0.05} min={0} max={1} onChange={(v) => set({ shrinkage: v })} />
+          <NumField field="risk_aversion" label={t('风险厌恶系数 δ')} form={form} set={set} step={0.1} />
+          <NumField field="tau" label={t('先验不确定性 τ')} form={form} set={set} step={0.01} hint={t('Ω 随它同比例变化，单独调整不改变权重')} />
+          <PctField field="max_view_tilt" label={t('单观点最大倾斜')} form={form} set={set} />
+          <NumField field="cov_window_days" label={t('协方差窗口（交易日）')} form={form} set={set} step={21} integer />
+          <NumField field="shrinkage" label={t('协方差收缩系数')} form={form} set={set} step={0.05} />
         </div>
       </details>
     </div>
@@ -457,13 +377,13 @@ function RiskCard({ form, set }: { form: AllocationConfig; set: (p: Partial<Allo
     <div className="app-card">
       <h3>{t('风险与约束')}</h3>
       <div style={fieldGrid}>
-        <PctField label={t('目标波动率')} value={form.target_vol} minPct={1} maxPct={40} onChange={(v) => set({ target_vol: v })} />
-        <PctField label={t('最大回撤容忍')} value={form.max_drawdown_tolerance} minPct={1} maxPct={80} onChange={(v) => set({ max_drawdown_tolerance: v })} hint={t('只随决策存档，不约束权重')} />
-        <PctField label={t('单一资产上限')} value={form.single_asset_cap} minPct={1} maxPct={100} onChange={(v) => set({ single_asset_cap: v })} />
-        <PctField label={t('中国股票桶上限')} value={form.cn_equity_cap} minPct={1} maxPct={100} onChange={(v) => set({ cn_equity_cap: v })} />
-        <PctField label={t('权益大类上限')} value={form.equity_class_cap} minPct={1} maxPct={100} onChange={(v) => set({ equity_class_cap: v })} />
-        <PctField label={t('债券底仓下限')} value={form.bond_floor} minPct={0} maxPct={80} onChange={(v) => set({ bond_floor: v })} />
-        <PctField label={t('现金下限')} value={form.cash_floor} minPct={0} maxPct={50} onChange={(v) => set({ cash_floor: v })} />
+        <PctField field="target_vol" label={t('目标波动率')} form={form} set={set} hint={t('只作上限，低于它时不会加仓凑足')} />
+        <PctField field="max_drawdown_tolerance" label={t('最大回撤容忍')} form={form} set={set} hint={t('只随决策存档，不约束权重')} />
+        <PctField field="single_asset_cap" label={t('单一资产上限')} form={form} set={set} />
+        <PctField field="cn_equity_cap" label={t('中国股票桶上限')} form={form} set={set} />
+        <PctField field="equity_class_cap" label={t('权益大类上限')} form={form} set={set} />
+        <PctField field="bond_floor" label={t('债券底仓下限')} form={form} set={set} />
+        <PctField field="cash_floor" label={t('现金下限')} form={form} set={set} />
       </div>
     </div>
   )
@@ -480,46 +400,42 @@ function CapsCard({
 }) {
   const usedIds = new Set(capRows.map((r) => r.asset))
   const firstUnused = assets.find((a) => !usedIds.has(a.id))
+  const change = (index: number, patch: Partial<CapRow>) =>
+    setCapRows(capRows.map((row, j) => (j === index ? { ...row, ...patch } : row)))
 
   return (
     <div className="app-card">
       <h3>{t('明细资产风险敞口上限（万元）')}</h3>
       <p style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--muted)' }}>
-        {t('对单个明细资产设置绝对金额上限，随配置一并传入决策引擎；未列出的资产不设额外上限。')}
+        {t('给单个资产设金额上限，填 0 表示不持有；没列出的资产只受单一资产上限约束。')}
       </p>
       {capRows.length === 0 && (
         <div style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 10 }}>{t('暂无明细上限，点击下方按钮新增。')}</div>
       )}
       <div style={{ display: 'grid', gap: 8, maxWidth: 560 }}>
-        {capRows.map((row, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 130px 60px', gap: 8, alignItems: 'center' }}>
-            <select
-              style={inputStyle}
-              value={row.asset}
-              onChange={(e) => setCapRows(capRows.map((r, j) => (j === i ? { ...r, asset: e.target.value } : r)))}
-            >
-              {assets
-                .filter((a) => a.id === row.asset || !usedIds.has(a.id))
-                .map((a) => (
-                  <option key={a.id} value={a.id}>{a.name}</option>
-                ))}
-            </select>
-            <input
-              type="number"
-              style={inputStyle}
-              value={row.wan}
-              min={0}
-              step={100}
-              onChange={(e) => {
-                const n = e.target.valueAsNumber
-                if (!Number.isNaN(n)) setCapRows(capRows.map((r, j) => (j === i ? { ...r, wan: n } : r)))
-              }}
-            />
-            <button type="button" style={{ ...btnStyle, padding: '6px 10px', fontWeight: 400 }} onClick={() => setCapRows(capRows.filter((_, j) => j !== i))}>
-              {t('删除')}
-            </button>
-          </div>
-        ))}
+        {capRows.map((row, i) => {
+          const known = assets.find((a) => a.id === row.asset)
+          const name = known ? t(known.name) : row.asset
+          return (
+            <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 130px 60px', gap: 8, alignItems: 'center' }}>
+              <select style={inputStyle} aria-label={tf('设上限的资产', 'Asset to cap')} value={row.asset}
+                onChange={(e) => change(i, { asset: e.target.value })}>
+                {!known && <option value={row.asset}>{row.asset}</option>}
+                {assets
+                  .filter((a) => a.id === row.asset || !usedIds.has(a.id))
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>{t(a.name)}</option>
+                  ))}
+              </select>
+              <NumberInput value={row.wan} min={0} step={100} label={tf(`${name}上限（万元）`, `Cap for ${name} (10k yuan)`)}
+                onChange={(wan) => change(i, { wan })} />
+              <button type="button" aria-label={tf(`删除${name}的上限`, `Remove the cap for ${name}`)}
+                style={{ ...btnStyle, padding: '6px 10px', fontWeight: 400 }} onClick={() => setCapRows(capRows.filter((_, j) => j !== i))}>
+                {t('删除')}
+              </button>
+            </div>
+          )
+        })}
       </div>
       <button
         type="button"
@@ -592,7 +508,7 @@ function ResultCard({ result }: { result: DecisionTraceBundle }) {
           const d = w - prior
           const flat = Math.abs(d) < 0.001
           return (
-            <div key={id} style={{ display: 'grid', gridTemplateColumns: '52px minmax(0,1fr) 190px', gap: 10, alignItems: 'center' }}>
+            <div key={id} style={{ display: 'grid', gridTemplateColumns: `${tf('52px', '86px')} minmax(0,1fr) ${tf('190px', '170px')}`, gap: 10, alignItems: 'center' }}>
               <div style={{ fontSize: 12.5 }}>{t(meta.label)}</div>
               <div title={tf(`${meta.label}：战略底仓 ${fmtPct(prior)} → 目标 ${fmtPct(w)}`, `${t(meta.label)}: strategic base ${fmtPct(prior)} → target ${fmtPct(w)}`)}>
                 <div style={{ width: `${(w / maxW) * 100}%`, height: 10, borderRadius: 3, background: meta.color, marginBottom: 3 }} />
@@ -627,7 +543,7 @@ function ResultCard({ result }: { result: DecisionTraceBundle }) {
         </ul>
       )}
 
-      <Link to="/trace" style={{ fontSize: 13, fontWeight: 600, color: 'var(--bl)' }}>
+      <Link to={`/trace?decision=${result.decision_id}`} style={{ fontSize: 13, fontWeight: 600, color: 'var(--bl)' }}>
         {t('前往决策溯源，查看这次计算的完整三层链路 →')}
       </Link>
     </div>
@@ -677,15 +593,15 @@ function QuizCard({
     <div className="app-card">
       <h3>{t('投资性格问卷（可选 Demo）')}</h3>
       <p style={{ margin: '0 0 12px', fontSize: 12, color: 'var(--muted)' }}>
-        {t('8 题（每题 4 档单选）判定 16 型投资性格，并透明映射到风险参数与约束：只影响目标波动率、回撤容忍、上下限与调仓频率，不改变任何方法的话语权。')}
+        {t('8 题判定 16 型。激进或防守、求收益或求保本决定风险参数，长线或短线决定调仓频率，顺势或逆向只影响类型名称；不改变任何方法的话语权。')}
       </p>
       <div className="page-grid grid-2" style={{ gap: 10 }}>
         {questions.map((q, i) => (
-          <div key={i} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '10px 12px' }}>
-            <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>
-              {i + 1}. {q.q}
-            </div>
-            <div style={{ display: 'grid', gap: 4 }}>
+          <fieldset key={i} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '10px 12px', margin: 0, minWidth: 0 }}>
+            <legend style={{ float: 'left', width: '100%', padding: 0, fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>
+              {i + 1}. {t(q.q)}
+            </legend>
+            <div style={{ display: 'grid', gap: 4, clear: 'both' }}>
               {q.options.map((opt, oi) => (
                 <label key={oi} style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 12, cursor: 'pointer' }}>
                   <input
@@ -695,11 +611,11 @@ function QuizCard({
                     onChange={() => setAnswers(answers.map((a, j) => (j === i ? oi : a)))}
                     style={{ marginTop: 2 }}
                   />
-                  {opt}
+                  {t(opt)}
                 </label>
               ))}
             </div>
-          </div>
+          </fieldset>
         ))}
       </div>
       <button type="button" style={{ ...(allAnswered ? primaryBtnStyle : disabledBtnStyle), marginTop: 12 }} disabled={!allAnswered} onClick={onSubmit}>
@@ -710,7 +626,7 @@ function QuizCard({
       {myType && (
         <div style={{ marginTop: 14, border: '1px solid var(--line-strong)', borderRadius: 8, padding: '12px 14px' }}>
           <div style={{ fontSize: 14, fontWeight: 700 }}>
-            {t('你的类型：')}<span className="mono" style={{ fontSize: 13 }}>{myType.type}</span> · {myType.type_name}
+            {t('你的类型：')}<span className="mono" style={{ fontSize: 13 }}>{myType.type}</span> · {t(myType.type_name)}
           </div>
           <div style={{ fontSize: 11.5, color: 'var(--muted)', margin: '6px 0 8px' }}>{t('透明映射的风险参数对照（类型建议值 vs 当前表单值）')}</div>
           <div className="table-scroll">

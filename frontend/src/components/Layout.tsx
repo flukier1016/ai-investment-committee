@@ -1,5 +1,6 @@
 import { Suspense } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { savedConfig } from '../config'
 import { useScenario } from '../scenario'
 import { t, tf, usePrefs } from '../prefs'
 import ErrorBoundary from './ErrorBoundary'
@@ -16,9 +17,22 @@ const NAV = [
   { path: '/spread-desk', label: '利差台与风控', index: '09' },
 ]
 
+// 这几页的接口只算默认配置：保存过自定义配置的人会看到两套数字，要说明白
+const DEFAULT_CONFIG_PAGES = ['/overview', '/cockpit', '/scenarios', '/daily', '/weekly', '/spread-desk']
+
+/** 情景列表没取到时的提示，点一下重取。 */
+export function ScenarioListError({ error, reload }: { error: Error; reload: () => void }) {
+  return (
+    <button className="pref-btn status-warn" type="button" title={error.message} onClick={reload}>
+      {tf('情景列表没有加载出来，点此重试', 'Scenarios failed to load. Try again')}
+    </button>
+  )
+}
+
 export function ScenarioPicker() {
-  const { scenarioId, setScenarioId, scenarios } = useScenario()
+  const { scenarioId, setScenarioId, scenarios, error, reload } = useScenario()
   usePrefs()
+  if (error) return <ScenarioListError error={error} reload={reload} />
   return (
     <label className="scenario-picker">
       {t('当前情景')}
@@ -68,6 +82,12 @@ export default function Layout() {
         ))}
       </nav>
       <main className="app-main">
+        {DEFAULT_CONFIG_PAGES.includes(pathname) && savedConfig() && (
+          <p className="demo-banner" role="note">
+            {tf('本页始终按默认配置计算；你保存的配置只用于决策溯源和回测。',
+              'This page always uses the default settings. Your saved settings apply only to Decision Trace and Backtest.')}
+          </p>
+        )}
         <ErrorBoundary key={pathname}>
           <Suspense fallback={<div className="loading-block">{tf('正在打开页面…', 'Opening the page…')}</div>}>
             <Outlet />

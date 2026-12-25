@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, type CSSProperties } from 'react'
 import type { EChartsOption } from 'echarts'
 import { api } from '../api'
 import { useScenario } from '../scenario'
 import { ScenarioPicker } from '../components/Layout'
 import Chart from '../components/Chart'
 import DecisionLink from '../components/DecisionLink'
+import LoadError from '../components/LoadError'
 import { BUCKET_META, BUCKET_ORDER, chartTheme, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtSignedPct } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
+import { useLoad } from '../useLoad'
 
 
 interface SnapshotRow {
@@ -308,16 +310,8 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
 }
 
 function OutcomesCard({ scenarioId }: { scenarioId: string }) {
-  const [data, setData] = useState<Record<string, any> | null>(null)
-  const [err, setErr] = useState('')
-  useEffect(() => {
-    let alive = true
-    api.outcomes(scenarioId)
-      .then((d) => { if (alive) setData(d) })
-      .catch((e: Error) => { if (alive) setErr(e.message) })
-    return () => { alive = false }
-  }, [scenarioId])
-  if (err) return null
+  const { data, error, reload } = useLoad(api.outcomes, scenarioId)
+  if (error) return <div className="app-card"><h3>{t('决策命中率（结果账本）')}</h3><LoadError error={error} reload={reload} /></div>
   if (!data) return <div className="app-card"><h3>{t('决策命中率（结果账本）')}</h3><div className="small">{t('正在解算历史结果…')}</div></div>
   const methods: Array<[string, string]> = [
     ['tsmom', 'Time Series Momentum'], ['clock', 'Merrill Lynch Investment Clock'], ['erp', 'Equity Risk Premium']]
@@ -334,7 +328,7 @@ function OutcomesCard({ scenarioId }: { scenarioId: string }) {
           return (
             <div key={id}>
               <div className="kpi-label">{name}</div>
-              <div className="kpi-value">{s ? `${(s.hit_rate * 100).toFixed(1)}%` : '—'}</div>
+              <div className="kpi-value">{s ? fmtPct(s.hits / s.total) : '—'}</div>
               <div className="small">{s ? `${s.hits}/${s.total} ${t('条观点方向命中')}` : t('暂无数据')}</div>
             </div>
           )
@@ -360,18 +354,7 @@ function OutcomesCard({ scenarioId }: { scenarioId: string }) {
 export default function CockpitPage() {
   usePrefs() // 订阅语言/主题切换
   const { scenarioId } = useScenario()
-  const [data, setData] = useState<Record<string, any> | null>(null)
-  const [err, setErr] = useState<Error | null>(null)
-
-  useEffect(() => {
-    let alive = true
-    setData(null)
-    setErr(null)
-    api.cockpit(scenarioId)
-      .then((d) => { if (alive) setData(d) })
-      .catch((e: Error) => { if (alive) setErr(e) })
-    return () => { alive = false }
-  }, [scenarioId])
+  const { data, error, reload } = useLoad(api.cockpit, scenarioId)
 
   return (
     <div>
@@ -386,8 +369,8 @@ export default function CockpitPage() {
         <ScenarioPicker />
       </header>
 
-      {err
-        ? <div className="error-block">{t('加载失败：')}{err.message}</div>
+      {error
+        ? <LoadError error={error} reload={reload} />
         : !data
           ? <div className="loading-block">{t('正在加载组合驾驶舱数据…')}</div>
           : <CockpitBody data={data} />}

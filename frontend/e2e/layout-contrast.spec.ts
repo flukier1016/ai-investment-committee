@@ -1,15 +1,19 @@
 /**
  * 防线：九个页面的版面与可读性。
- * 1) 手机、平板、笔记本、大屏四档宽度都不横向溢出（藏在屏幕外的溯源抽屉除外）。
+ * 1) 手机、平板、笔记本、大屏四档宽度都不横向溢出，文字不被裁掉，也不被别的元素盖住。
  * 2) 日间、夜间两套主题里，文字与底色的对比度都不低于 WCAG AA（正文 4.5:1，大字 3:1）。
+ * 中文配日间、英文配夜间各走一遍：英文更长，容易放不下。
  */
 import { expect, test, type Page } from '@playwright/test'
 
 const PAGES = ['overview', 'config', 'trace', 'cockpit', 'scenarios', 'backtest', 'daily', 'weekly', 'spread-desk']
 const WIDTHS = [390, 820, 1366, 1920]
 
-async function open(page: Page, path: string, theme: 'light' | 'dark') {
-  await page.addInitScript((value) => localStorage.setItem('ai_committee_theme_v1', value), theme)
+async function open(page: Page, path: string, theme: 'light' | 'dark', lang: 'zh' | 'en') {
+  await page.addInitScript(([t, l]) => {
+    localStorage.setItem('ai_committee_theme_v1', t)
+    localStorage.setItem('ai_committee_lang_v1', l)
+  }, [theme, lang])
   await page.goto(`/${path}`)
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
   await expect(page.locator('main :is(.app-card, .panel)').first()).toBeVisible({ timeout: 45_000 })
@@ -28,7 +32,7 @@ const overflowing = () => {
   return [...document.body.querySelectorAll('*')]
     .filter((e) => {
       const box = e.getBoundingClientRect()
-      return box.width > 0 && box.right > width + 1 && !e.closest('.drawer') && !scrollable(e)
+      return box.width > 0 && box.right > width + 1 && !scrollable(e)
     })
     .map((e) => `${e.tagName.toLowerCase()}.${e.className} 右边缘 ${Math.round(e.getBoundingClientRect().right)} > ${width}`)
 }
@@ -79,23 +83,86 @@ const lowContrast = () => {
   return [...new Set(failures)]
 }
 
-test('九个页面四档宽度都不溢出，日间文字对比度达标', async ({ page }) => {
+/** 看不全的文字：被自己的框裁掉一截，或者首尾被别的元素盖住。视口要先拉到整页高。 */
+const cutOff = () => {
+  const problems: string[] = []
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const node = walker.currentNode
+    const element = node.parentElement
+    if (!node.textContent?.trim() || !element?.checkVisibility()) continue
+    let clip = [0, document.documentElement.clientWidth]
+    let scrolls = false
+    for (let n: Element | null = element; n && n !== document.body; n = n.parentElement) {
+      const overflow = getComputedStyle(n).overflowX
+      if (/auto|scroll/.test(overflow)) scrolls = true
+      const box = n.getBoundingClientRect()
+      if (overflow === 'hidden') clip = [Math.max(clip[0], box.left), Math.min(clip[1], box.right)]
+    }
+    if (scrolls) continue  // 可以横向滚动的表格，划过去就看得到
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    for (const box of range.getClientRects()) {
+      const name = `${element.tagName.toLowerCase()}.${element.className} “${node.textContent.trim().slice(0, 24)}”`
+      if (box.left < clip[0] - 1 || box.right > clip[1] + 1) { problems.push(`被裁 ${name}`); break }
+      const covered = box.width > 6 && [box.left + 3, box.right - 3].some((x) => {
+        const top = document.elementFromPoint(x, (box.top + box.bottom) / 2)
+        return top !== null && !top.contains(element) && !element.contains(top)
+      })
+      if (covered) { problems.push(`被盖 ${name}`); break }
+    }
+  }
+  return [...new Set(problems)]
+}
+
+async function inspectEveryPage(page: Page, theme: 'light' | 'dark', lang: 'zh' | 'en') {
   test.setTimeout(240_000)
   for (const path of PAGES) {
     await page.setViewportSize({ width: 1366, height: 900 })
-    await open(page, path, 'light')
-    expect.soft(await page.evaluate(lowContrast), `${path} 日间`).toEqual([])
+    await open(page, path, theme, lang)
+    expect.soft(await page.evaluate(lowContrast), `${path} 对比度`).toEqual([])
+    expect.soft(await page.locator('body').innerText(), `${path} 不写 -0`).not.toMatch(/[-−]0(\.0+)?(%|个百分点|pp|基点| ?bp)/)
     for (const width of WIDTHS) {
+      const where = { message: `${path} @ ${width}px`, timeout: 3_000 }
       await page.setViewportSize({ width, height: 900 })
-      await expect.soft.poll(() => page.evaluate(overflowing), { message: `${path} @ ${width}px` }).toEqual([])
+      await expect.soft.poll(() => page.evaluate(overflowing), where).toEqual([])
+      await page.setViewportSize({ width, height: await page.evaluate(() => document.documentElement.scrollHeight) })
+      await expect.soft.poll(() => page.evaluate(cutOff), where).toEqual([])
     }
   }
+}
+
+test('九个页面四档宽度都不溢出，日间文字对比度达标', ({ page }) => inspectEveryPage(page, 'light', 'zh'))
+
+test('九个页面夜间文字对比度达标', ({ page }) => inspectEveryPage(page, 'dark', 'en'))
+
+test('往下翻页时侧栏留在原处', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 })
+  await open(page, 'trace', 'light', 'zh')
+  await page.evaluate(() => window.scrollTo(0, 2_000))
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1_500)
+  expect((await page.locator('.app-nav').boundingBox())!.y).toBe(0)
 })
 
-test('九个页面夜间文字对比度达标', async ({ page }) => {
-  test.setTimeout(240_000)
-  for (const path of PAGES) {
-    await open(page, path, 'dark')
-    expect.soft(await page.evaluate(lowContrast), `${path} 夜间`).toEqual([])
+test('手机上：质询正文看得到，标题不压住层号，明细表横向滑动时资产名留着', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page, 'trace', 'light', 'zh')
+  await expect(page.locator('.committee-grid summary').first()).toContainText('是否低估了该观点')
+  for (const heading of await page.locator('.section > h2').all()) {
+    const gap = await heading.evaluate((h2) => {
+      const range = document.createRange()
+      range.selectNodeContents(h2)
+      const section = h2.parentElement!
+      const step = getComputedStyle(section, '::before')
+      const stepLeft = section.getBoundingClientRect().right - parseFloat(step.right) - parseFloat(step.width)
+      return stepLeft - Math.max(...[...range.getClientRects()].map((box) => box.right))
+    })
+    expect(gap).toBeGreaterThan(0)
   }
+  const table = page.locator('.detail-table').first()
+  const name = table.locator('tbody td').first()
+  const before = (await name.boundingBox())!.x
+  await table.evaluate((node) => { node.scrollLeft = 150 })
+  expect(await table.evaluate((node) => node.scrollLeft)).toBeGreaterThan(100)
+  expect((await name.boundingBox())!.x).toBeCloseTo(before, 0)
 })

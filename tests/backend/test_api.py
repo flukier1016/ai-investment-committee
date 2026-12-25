@@ -1,11 +1,16 @@
 """API 层测试：11 个端点的契约与一致性。"""
 
+import re
 from datetime import date
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.schemas.config import AllocationConfig
+
+ROOT = Path(__file__).resolve().parents[2]
 
 client = TestClient(app)
 
@@ -31,7 +36,32 @@ def test_meta():
 def test_config_defaults():
     data = client.get("/api/config/defaults").json()
     assert data["config"]["single_asset_cap"] == 0.10
-    assert "personality" in data
+    types = data["personality"]["all_types"]
+    assert len(types) == 16
+    # 每个类型给出的参数都要能直接保存；单一资产上限最多放宽到 35%
+    assert max(t["single_asset_cap"] for t in types) == 0.35
+    for t in types:
+        AllocationConfig(target_vol=t["target_vol"], max_drawdown_tolerance=t["max_drawdown"],
+                         single_asset_cap=t["single_asset_cap"], bond_floor=t["bond_floor"],
+                         rebalance=t["rebalance"])
+
+
+def test_config_page_limits_match_the_schema():
+    """配置页按 config.ts 的范围收输入：上限要和后端一样，下限不能低于后端。"""
+    source = (ROOT / "frontend/src/config.ts").read_text(encoding="utf-8")
+    limits = {name: (float(low.replace("_", "")), float(high.replace("_", "")))
+              for name, low, high in re.findall(r"^  (\w+): \[([\d._]+), ([\de._]+)\],", source, re.M)}
+    choices = {name: re.findall(r"'(\w+)'", values)
+               for name, values in re.findall(r"^  (\w+): \[('.+)\],", source, re.M)}
+    schema = AllocationConfig.model_json_schema()["properties"]
+    assert set(limits) | set(choices) | {"risk_caps_wan"} == set(schema)
+    for name, (low, high) in limits.items():
+        assert high == schema[name]["maximum"], name
+        assert low >= schema[name].get("minimum", 0), name
+        assert low > schema[name].get("exclusiveMinimum", -1), name
+        assert low <= schema[name]["default"] <= high, name
+    for name, values in choices.items():
+        assert schema[name]["pattern"] == f"^({'|'.join(values)})$"
 
 
 def test_run_decision_and_fetch():

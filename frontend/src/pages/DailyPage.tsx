@@ -1,22 +1,18 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import type { EChartsOption } from 'echarts'
 import { api } from '../api'
 import { useScenario } from '../scenario'
 import { ScenarioPicker } from '../components/Layout'
 import Chart from '../components/Chart'
 import DecisionLink from '../components/DecisionLink'
+import LoadError from '../components/LoadError'
 import { BUCKET_META, BUCKET_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
+import type { AssetOption } from '../types'
+import { useLoad } from '../useLoad'
 
 
 const FREQ_ZH: Record<string, string> = { daily: '每日', weekly: '每周', monthly: '每月', quarterly: '每季' }
-
-interface AssetInfo {
-  id: string
-  name: string
-  short_name: string
-  bucket: string
-}
 
 interface DriftDay {
   date: string
@@ -30,7 +26,7 @@ const subNote: CSSProperties = { fontSize: 11.5, color: 'var(--muted)', marginTo
 
 const DEFAULT_ROWS = 8
 
-function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetInfo[] }) {
+function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetOption[] }) {
   const { lang, theme } = usePrefs() // 语言/主题切换时重建 ECharts option
   const { grid, solid } = chartTheme(theme)
   const [showAll, setShowAll] = useState(false)
@@ -71,7 +67,7 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetI
           silent: true,
           precision: 6, // 默认只留两位小数，1.5% 的带会画到 1% 的位置
           lineStyle: { color: solid.amber, type: 'dashed', width: 1.5 },
-          label: { formatter: `${t('免交易带')} ${fmtPct(band, 1)}`, color: solid.amber, position: 'insideEndTop' },
+          label: { formatter: `${t('免交易带')} ${fmtPct(band, 1)}`, color: solid.amber, position: 'insideStartTop' },
           data: [{ yAxis: band }],
         },
       },
@@ -290,24 +286,8 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetI
 
 export default function DailyPage() {
   usePrefs() // 订阅语言/主题切换
-  const { scenarioId } = useScenario()
-  const [data, setData] = useState<Record<string, any> | null>(null)
-  const [assets, setAssets] = useState<AssetInfo[] | null>(null)
-  const [err, setErr] = useState<Error | null>(null)
-
-  useEffect(() => {
-    let alive = true
-    setData(null)
-    setErr(null)
-    Promise.all([api.daily(scenarioId), api.meta()])
-      .then(([d, m]) => {
-        if (!alive) return
-        setData(d)
-        setAssets((m.universe as { assets: AssetInfo[] }).assets)
-      })
-      .catch((e: Error) => { if (alive) setErr(e) })
-    return () => { alive = false }
-  }, [scenarioId])
+  const { scenarioId, assets, error: listError, reload: reloadList } = useScenario()
+  const { data, error, reload } = useLoad(api.daily, scenarioId)
 
   return (
     <div>
@@ -322,9 +302,11 @@ export default function DailyPage() {
         <ScenarioPicker />
       </header>
 
-      {err
-        ? <div className="error-block">{t('加载失败：')}{err.message}</div>
-        : !data || !assets
+      {error
+        ? <LoadError error={error} reload={reload} />
+        : listError
+          ? <LoadError error={listError} reload={reloadList} />
+        : !data || assets.length === 0
           ? <div className="loading-block">{t('正在加载日更驾驶舱数据…')}</div>
           : <DailyBody data={data} assets={assets} />}
 

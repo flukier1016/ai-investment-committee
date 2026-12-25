@@ -18,7 +18,7 @@ import numpy as np
 from ..schemas.config import AllocationConfig
 from ..schemas.decision import TracedSignal
 from . import risk_parity, universe
-from .covariance import TRADING_DAYS, log_returns
+from .covariance import TRADING_DAYS
 from .guardrails import pct_label
 from .market_data import DataError, MarketSlice
 from .versioning import code_version

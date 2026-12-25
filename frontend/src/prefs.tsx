@@ -73,6 +73,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN'
+    document.title = tf('智策 AI投委会 · 五方法三层', 'AI Investment Committee · Five Methods, Three Layers')
     localStorage.setItem(LANG_KEY, lang)
   }, [lang])
 

@@ -68,3 +68,58 @@ test('免交易带画在它自己的数值上，不被取整到 1% 或 2%', () =
     expect(markLine, page).toContain('precision: 6')
   }
 })
+
+/** 画布绘图区里接近某个颜色的像素：每行有多少个、占了多少列。 */
+const painted = (canvas: Locator, hex: string) => canvas.evaluate((node, color) => {
+  const { width, height } = node as HTMLCanvasElement
+  const { data } = (node as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, width, height)
+  const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+  const [left, right, top, bottom] = [60, width - 40, 45, height - 30]
+  const rows: number[] = Array(height).fill(0)
+  const columns = new Set<number>()
+  for (let y = top; y < bottom; y += 1) {
+    for (let x = left; x < right; x += 1) {
+      const i = (y * width + x) * 4
+      if (data[i + 3] > 60 && rgb.every((v, k) => Math.abs(data[i + k] - v) <= 10)) { rows[y] += 1; columns.add(x) }
+    }
+  }
+  return { rows, columns: columns.size / (right - left) }
+}, hex)
+
+/** 取 meta.ts 里日间主题的色值。 */
+const lightColor = (name: string) =>
+  src('meta.ts').match(new RegExp(`light: \\{[^}]*?'?\\b${name}'?: '(#[0-9a-f]{6})'`))![1]
+
+test('回测净值图里五条线都画出来了', async ({ page }) => {
+  await page.goto('/backtest')
+  const canvas = page.locator('.app-card canvas').first()
+  await expect(canvas).toBeVisible({ timeout: 45_000 })
+  for (const name of ['bl', 'method-risk-parity', 'muted', 'method-clock', 'cash']) {
+    await expect.poll(async () => (await painted(canvas, lightColor(name))).columns, { message: name }).toBeGreaterThan(0.25)
+  }
+})
+
+test('免交易带画在 1.5%，正好在 1% 和 2% 的中间', async ({ page }) => {
+  let band = 0
+  await page.route('**/api/daily?*', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), no_trade_band: band } })
+  })
+  const lineY = async (value: number) => {
+    band = value
+    await page.goto('/daily')
+    const canvas = page.locator('.app-card canvas').first()
+    await expect(canvas).toBeVisible({ timeout: 45_000 })
+    let y = -1
+    await expect.poll(async () => {
+      const { rows } = await painted(canvas, lightColor('amber'))
+      const most = Math.max(...rows)
+      y = rows.indexOf(most)
+      return most
+    }).toBeGreaterThan(100)
+    return y
+  }
+  const [one, onePointFive, two] = [await lineY(0.01), await lineY(0.015), await lineY(0.02)]
+  expect(one - two).toBeGreaterThan(20)
+  expect(Math.abs(onePointFive - (one + two) / 2)).toBeLessThanOrEqual(1.5)
+})

@@ -59,6 +59,7 @@ test.describe('决策溯源旗舰页', () => {
     }
     // ERP/BL 不得作为独立词出现（bl_inputs 等机器字段不在可见文本）
     expect(/\bERP\b/.test(text)).toBeFalsy()
+    expect(text).not.toMatch(/(?<!μ)\bBL\b/)  // 公式里的 μ_BL 是通用记号
     expect(text).toContain('Risk Parity')
     expect(text).toContain('Time Series Momentum')
     expect(text).toContain('Merrill Lynch Investment Clock')
@@ -80,7 +81,10 @@ test.describe('决策溯源旗舰页', () => {
     await expect(page.locator('.drawer')).toHaveClass(/open/)
     await expect(page.locator('.drawer-body')).toContainText('观点ID')
     await expect(page.locator('.drawer-body')).toContainText('不确定性')
+    await expect(page.locator('.drawer-body')).toContainText('P 构造')
+    await expect(page.locator('.drawer-body')).toContainText('Q 推导')
     await expect(page.locator('.signal-card.selected')).toHaveCount(1)
+    await expect(page.locator('.view-card.selected').first()).toBeVisible()
   })
 
   test('归因段点击回链观点与信号', async ({ page }) => {
@@ -90,15 +94,18 @@ test.describe('决策溯源旗舰页', () => {
     await part.click()
     await expect(page.locator('.drawer')).toHaveClass(/open/)
     await expect(page.locator('.drawer-body')).toContainText('来源信号')
+    await expect(part).toHaveClass(/selected/)
+    await expect(page.locator('.signal-card.selected')).toHaveCount(1)
   })
 
   test('技术工作台：P 矩阵 27 列 + 行跳计算', async ({ page }) => {
     await page.getByText('打开技术工作台').click()
     await expect(page.locator('.modal')).toHaveClass(/open/)
     await expect(page.locator('.wide-matrix thead .matrix-asset-head')).toHaveCount(27)
-    await page.locator('.matrix-trace-link').first().click()
+    await page.locator('.matrix-trace-link').last().click()
     await expect(page.locator('.trace-view-card.focused')).toHaveCount(1)
     await expect(page.locator('.trace-view-card.focused')).toContainText('输入与指纹')
+    await expect(page.locator('.trace-view-card.focused')).toBeInViewport()
   })
 
   test('底部附录：27 明细资产展开', async ({ page }) => {
@@ -123,7 +130,12 @@ test.describe('情景与配置联动', () => {
   test('配置页重新计算触发完整链路', async ({ page }) => {
     await page.goto('/config')
     await expect(page.locator('.loading-block')).toHaveCount(0, { timeout: 30_000 })
+    await page.getByLabel(/^单一资产上限/).fill('8')
+    const request = page.waitForRequest('**/api/decisions/run')
     await page.getByRole('button', { name: /重新计算/ }).click()
+    expect((await request).postDataJSON()).toMatchObject({
+      scenario_id: 'recovery_2026', config: { single_asset_cap: 0.08, target_vol: 0.08, risk_caps_wan: {} },
+    })
     await expect(page.getByText(/决策批次/).first()).toBeVisible({ timeout: 60_000 })
     // 清理本地配置，避免影响其他用例
     await page.evaluate(() => localStorage.clear())

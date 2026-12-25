@@ -1,10 +1,12 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useState } from 'react'
 import { api } from '../api'
 import Chart from '../components/Chart'
 import { ScenarioPicker } from '../components/Layout'
+import LoadError from '../components/LoadError'
 import { useScenario } from '../scenario'
 import { CLASS_META, CLASS_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
+import { useLoad } from '../useLoad'
 
 // ---- 本页局部类型（字段以 docs/api_samples/spread_desk.json 为准） ----
 
@@ -127,21 +129,11 @@ const fmtBps = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} ${tf('基点'
 export default function SpreadDeskPage() {
   const { theme } = usePrefs()  // 订阅语言/主题切换以触发重渲染
   const { axisLabel, grid, solid } = chartTheme(theme)
-  const { scenarioId } = useScenario()
-  const [data, setData] = useState<DeskData | null>(null)
-  const [err, setErr] = useState<Error | null>(null)
+  const { scenarioId, assets } = useScenario()
+  const { data: loaded, error, reload } = useLoad(api.spreadDesk, scenarioId)
+  const data = loaded as DeskData | null
   const [openRow, setOpenRow] = useState<string | null>(null)
-
-  useEffect(() => {
-    let alive = true
-    setData(null)
-    setErr(null)
-    setOpenRow(null)
-    api.spreadDesk(scenarioId)
-      .then((d) => { if (alive) setData(d as DeskData) })
-      .catch((e) => { if (alive) setErr(e as Error) })
-    return () => { alive = false }
-  }, [scenarioId])
+  const legName = (id: string) => t(assets.find((a) => a.id === id)?.short_name ?? id)
 
   const openThreshold = data?.thresholds.open ?? 1.5
   const classMax = data ? Math.max(...Object.values(data.core_class_weights), 0) : 0
@@ -160,8 +152,8 @@ export default function SpreadDeskPage() {
         {t('Demo 演示数据 · 非投资建议')}{data ? `${tf(' · 截至 ', ' · as of ')}${fmtAsof(data.asof)}` : ''}
       </div>
 
-      {err ? (
-        <div className="error-block">{err.message}</div>
+      {error ? (
+        <LoadError error={error} reload={reload} />
       ) : !data ? (
         <div className="loading-block">{t('利差台数据加载中…')}</div>
       ) : (
@@ -182,7 +174,7 @@ export default function SpreadDeskPage() {
           <div className="app-card">
             <h3>{t('五策略状态')}<span className="kpi-label" style={{ fontWeight: 400 }}>{t('点击行展开近期交易')}</span></h3>
             <div className="table-scroll">
-              <table className="data-table">
+              <table className="data-table wordy">
                 <thead>
                   <tr>
                     <th>{t('策略')}</th>
@@ -229,7 +221,7 @@ export default function SpreadDeskPage() {
                               const v = s.legs[k]
                               return (
                                 <span key={k} className={`mono ${v >= 0 ? 'pos' : 'neg'}`} style={{ marginRight: 10, whiteSpace: 'nowrap' }}>
-                                  {k} {fmtSignedPct(v, 1)}
+                                  {legName(k)} {fmtSignedPct(v, 1)}
                                 </span>
                               )
                             })}
@@ -402,7 +394,7 @@ export default function SpreadDeskPage() {
                   const v = data.core_class_weights[c]
                   return (
                     <div key={c} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0' }}>
-                      <span style={{ width: 40, fontSize: 12.5, flexShrink: 0 }}>{t(CLASS_META[c]?.label ?? c)}</span>
+                      <span style={{ width: tf('3em', '7em'), fontSize: 12.5, flexShrink: 0 }}>{t(CLASS_META[c]?.label ?? c)}</span>
                       <div style={{ flex: 1, height: 10, background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 5, overflow: 'hidden' }}>
                         <div style={{ width: `${classMax > 0 ? (v / classMax) * 100 : 0}%`, height: '100%', background: CLASS_META[c]?.color ?? 'var(--teal)' }} />
                       </div>

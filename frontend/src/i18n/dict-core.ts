@@ -69,7 +69,8 @@ export const dictCore: Record<string, string> = {
   '观点与 Black-Litterman Model 装配': 'Views & Black-Litterman Model Assembly',
   '权重归因': 'Weights & Attribution',
   'Risk Parity 负责战略底仓；其余三种方法形成战术观点。': 'Risk Parity owns the strategic base; the other three form tactical views.',
-  '战略先验与战术观点经 Black-Litterman Model 融合为后验收益。': 'Prior and views fuse into posterior returns via the Black-Litterman Model.',
+  '战略先验与战术观点经 Black-Litterman Model 融合，得到每条观点的权重推力。':
+    'The Black-Litterman Model fuses the strategic prior with tactical views into a weight push per view.',
   '先看汇总结论，再追到观点、信号和输入摘要。': 'Read the summary first, then trace to views, signals and inputs.',
   'Risk Parity 独立生成战略底仓；Time Series Momentum、Merrill Lynch Investment Clock、Equity Risk Premium 形成战术观点。':
     'Risk Parity builds the strategic base independently; Time Series Momentum, Merrill Lynch Investment Clock and Equity Risk Premium form tactical views.',
@@ -83,8 +84,8 @@ export const dictCore: Record<string, string> = {
   '底仓': 'Base',
   '本批次弃权或中性': 'abstained or neutral this batch',
   '战术观点与 Black-Litterman Model 装配': 'Tactical Views & Black-Litterman Model Assembly',
-  '直观看见战略先验与战术观点如何经贝叶斯融合，形成后验收益并推动目标权重。':
-    'See how the prior and tactical views fuse (Bayesian) into posterior returns that drive target weights.',
+  '战略先验与战术观点经贝叶斯融合，得到每条观点的权重推力，再合成目标权重。':
+    'Bayesian fusion of the strategic prior and tactical views gives each view a weight push; together they form the target weights.',
   'Black-Litterman Model 如何起作用': 'How the Black-Litterman Model Works',
   '先验 π · 战略底仓': 'Prior π · Strategic Base',
   '观点 · 三专家集议': 'Views · Three Experts Convene',
@@ -94,8 +95,9 @@ export const dictCore: Record<string, string> = {
   '贝叶斯观点融合': 'Bayesian View Fusion',
   'Ω 决定每条观点的可信权重；后验不是简单平均。': 'Ω sets each view\'s credibility weight; the posterior is not a simple average.',
   '查看计算过程': 'View calculation',
-  '后验收益 → 目标权重': 'Posterior returns → target weights',
-  '优化器生成目标，并保留每条观点的可闭合贡献。': 'The optimizer builds targets while keeping each view\'s contribution closed.',
+  '权重推力 λ → 目标权重': 'Weight push λ → target weights',
+  '底仓加上各观点的贡献，再投影到约束内；后验收益由同一组 λ 算出。':
+    'Base weights plus each view’s contribution, projected onto the constraints. The posterior returns come from the same λ.',
   '先验明细 · Risk Parity 战略底仓': 'Prior Detail · Risk Parity Strategic Base',
   '观点明细 · 按资产类别组织': 'View Detail · Grouped by Asset Class',
   '条观点 · ': ' views · ',
@@ -119,7 +121,6 @@ export const dictCore: Record<string, string> = {
   '✓ 等于桶目标': '✓ equals bucket target', '✗ 与桶目标不符': '✗ differs from bucket target',
   '观点贡献归因 · 按汇总桶展开': 'View Attribution · Expand by Bucket',
   '风控投影': 'Risk Projection',
-  '明细资产权重 · 27 项': 'Asset Weights · All 27',
   '完整保留全部明细资产，用于复核汇总权重与变动。': 'Full asset list for verifying bucket weights and changes.',
   '资产': 'Asset', '汇总桶': 'Bucket',
   '已显示全部明细资产。': 'All assets shown.',
@@ -129,7 +130,7 @@ export const dictCore: Record<string, string> = {
   '通过': 'PASS', '触发': 'HIT',
   'Demo 演示数据 · 所有数字由后端确定性代码从数据快照计算，前端只读展示 · 非投资建议':
     'Demo data · All numbers computed deterministically by the backend from data snapshots; frontend is read-only · Not investment advice',
-  '溯源': 'TRACE', '血缘详情': 'Lineage Detail', '信号': 'Signal', '归因': 'Attribution',
+  '溯源': 'TRACE', '信号': 'Signal', '归因': 'Attribution',
   '关闭': 'Close',
 
   // ---- 委员会正反检验 / 结果账本 / 降级 ----
@@ -193,7 +194,7 @@ export const dictCore: Record<string, string> = {
   '三专家装配观点议案': 'Three Experts Assemble Proposals',
   'P 定义资产暴露，Q 锚定先验隐含收益再加信号倾斜，置信度经校准映射为不确定性 Ω。':
     'P defines exposure; Q anchors on the implied prior plus a signal tilt; confidence maps to uncertainty Ω.',
-  '议案': 'Proposals ', '置信度区间': 'Confidence range',
+  '议案': 'Proposals ',
   'Black-Litterman Model 贝叶斯融合': 'Black-Litterman Model Bayesian Fusion',
   '观点与先验按不确定性加权融合；置信度越低，观点对后验收益与权重推力的话语权越小。':
     'Views and prior fuse weighted by uncertainty; lower confidence means less say over posterior returns and weight pushes.',

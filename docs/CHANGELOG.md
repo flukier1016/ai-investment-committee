@@ -18,6 +18,39 @@
 
 ## 未发布
 
+- **配置页填什么算什么**：单个资产的上限可以填 0（不持有）、可以清空重填，原先填 0 会被悄悄丢掉，
+  清空又弹回旧值；每个数字标出可填范围，与接口约束一致；结果卡只属于算它的那个情景，链接打开的
+  就是那一份。性格问卷给出的单一资产上限最多 35%，原先有四种类型写成 45%。
+  验收：`frontend/e2e/navigation.spec.ts::敞口上限可以清空重填，填 0 就不持有`、
+  `frontend/e2e/navigation.spec.ts::结果卡只属于算它的那个情景，链接打开的就是那一份`、
+  `tests/backend/test_api.py::test_config_page_limits_match_the_schema`、
+  `tests/backend/test_api.py::test_config_defaults`。
+
+- **保存过配置的人知道哪一页用了它**：总览、驾驶舱、情景、日更、周报和利差台固定按默认配置计算，
+  现在写明这一点；旧版页面存下的配置只丢掉不合规的字段，不再让首页打不开。
+  验收：`frontend/e2e/navigation.spec.ts::只有改过的配置才算自定义，固定按默认配置算的页面会说明`、
+  `frontend/e2e/navigation.spec.ts::保存的配置算不出来时，可以一键改用默认配置`。
+
+- **出错时有路可走**：九个页面的报错说明原因并给出重试，跟着界面语言走，不再贴出网关的 HTML；
+  溯源页出错时情景选择还在，情景已下线就换成默认情景，不认识的网址回到首页。
+  验收：`frontend/e2e/navigation.spec.ts::服务忙时说明原因，情景选择还在，重试后恢复`、
+  `frontend/e2e/navigation.spec.ts::情景列表没取到时可以重试`、
+  `frontend/e2e/navigation.spec.ts::报错跟着界面语言走，不贴网关原文`、
+  `frontend/e2e/navigation.spec.ts::已经下线的情景换成默认情景`、
+  `frontend/e2e/navigation.spec.ts::不认识的网址回到决策溯源`。
+
+- **溯源页在手机、键盘和英文下都能看全**：工作台和抽屉改用原生对话框，打开时背景不可用，按 Esc
+  一次退一层，焦点回到原处；手机上看得到委员会质询的正文，明细表横向滑动时资产名留着；英文的
+  桶名不再被截断；往下翻页时侧栏留在原处。
+  验收：`frontend/e2e/a11y-visibility.spec.ts::工作台打开时背景不可用，Esc 一次只退一层，焦点回到原处`、
+  `frontend/e2e/a11y-visibility.spec.ts::从抽屉跳到工作台，直接停在这条观点上`、
+  `frontend/e2e/layout-contrast.spec.ts::手机上：质询正文看得到，标题不压住层号，明细表横向滑动时资产名留着`、
+  `frontend/e2e/layout-contrast.spec.ts::往下翻页时侧栏留在原处`。
+
+- **情景说明与数据一致**：复苏情景原写“股债利差处于高分位、低配久期债券”，数据却是三年低位、债券不变；
+  三个情景改写为当天已公布的 PMI、CPI 和各方法的方向，数字由测试与引擎核对。
+  验收：`tests/backend/test_acceptance.py::test_scenario_description_matches_the_engine`。
+
 - **公开演示更难被一个人拖垮**：限流改为只数真正开算的请求，填错参数、访问不存在的路径不再
   占用全站名额；来源按托管平台写的地址识别，访客自己填的转发头不作数；429 写明真要等多久。
   自定义回测单独排队，占满了也挡不住别人打开总览和驾驶舱；命中率首次回填要跑 54 期决策，

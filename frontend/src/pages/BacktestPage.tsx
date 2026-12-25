@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { EChartsOption, LineSeriesOption } from 'echarts'
-import { api, savedConfig } from '../api'
+import { api } from '../api'
+import { savedConfig } from '../config'
 import { BUCKET_META, BUCKET_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct, type PaletteColor } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import Chart from '../components/Chart'
 import DecisionLink from '../components/DecisionLink'
+import LoadError from '../components/LoadError'
+import { useLoad } from '../useLoad'
 
 const STRATEGY_ZH: Record<string, string> = {
   committee: '委员会组合',
@@ -34,23 +37,12 @@ const btnStyle: React.CSSProperties = {
   border: '1px solid var(--line-strong)', background: 'var(--paper)', color: 'var(--ink)', cursor: 'pointer',
 }
 
+const runBacktest = () => api.backtest(savedConfig())
+
 export default function BacktestPage() {
   const { lang, theme } = usePrefs()  // 订阅语言/主题切换以触发重渲染
-  const [data, setData] = useState<Record<string, any> | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const { data, error, loading, reload } = useLoad(runBacktest)
   const [showAllRebalance, setShowAllRebalance] = useState(false)
-
-  const load = useCallback(() => {
-    setLoading(true)
-    setError(null)
-    api.backtest(savedConfig())
-      .then((d) => setData(d))
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false))
-  }, [])
-
-  useEffect(() => { load() }, [load])
 
   const navOption = useMemo<EChartsOption>(() => {
     if (!data) return {}
@@ -66,7 +58,7 @@ export default function BacktestPage() {
       emphasis: { focus: 'series' },
     }))
     return {
-      grid: { left: 56, right: 18, top: 40, bottom: 26 },
+      grid: { left: 56, right: 36, top: 40, bottom: 26 },
       legend: { top: 4, textStyle: { fontSize: 11.5 } },
       tooltip: { trigger: 'axis', valueFormatter: (v) => Number(v).toFixed(4) },
       xAxis: { type: 'category', data: data.dates ?? [], boundaryGap: false, axisLabel: { fontSize: 10.5 } },
@@ -79,7 +71,7 @@ export default function BacktestPage() {
     if (!data) return {}
     const { grid, solid } = chartTheme(theme)
     return {
-      grid: { left: 56, right: 18, top: 20, bottom: 26 },
+      grid: { left: 56, right: 36, top: 20, bottom: 26 },
       tooltip: { trigger: 'axis', valueFormatter: (v) => `${(Number(v) * 100).toFixed(2)}%` },
       xAxis: { type: 'category', data: data.dates ?? [], boundaryGap: false, axisLabel: { fontSize: 10.5 } },
       yAxis: { type: 'value', axisLabel: { formatter: (v: number) => `${(v * 100).toFixed(0)}%` }, splitLine: { lineStyle: { color: grid } } },
@@ -113,7 +105,7 @@ export default function BacktestPage() {
       emphasis: { focus: 'series' },
     }))
     return {
-      grid: { left: 48, right: 18, top: 40, bottom: 26 },
+      grid: { left: 48, right: 36, top: 40, bottom: 26 },
       legend: { top: 4, textStyle: { fontSize: 11.5 } },
       tooltip: { trigger: 'axis', valueFormatter: (v) => `${Number(v).toFixed(1)}%` },
       xAxis: { type: 'category', data: dates, boundaryGap: false, axisLabel: { fontSize: 10.5 } },
@@ -145,7 +137,7 @@ export default function BacktestPage() {
             {savedConfig() && ` · ${t('使用配置页保存的参数')}`}
           </p>
         </div>
-        <button style={btnStyle} onClick={load} disabled={loading}>
+        <button style={btnStyle} onClick={reload} disabled={loading}>
           {loading ? t('回测运行中…') : t('重新回测')}
         </button>
       </div>
@@ -154,10 +146,10 @@ export default function BacktestPage() {
         {t('Demo 演示数据 · 非投资建议')}{data?.note ? ` · ${data.note}` : ''}
       </div>
 
-      {error && <div className="error-block">{error}</div>}
-      {loading && !error && <div className="loading-block">{t('正在逐个调仓日重放决策链，只使用各时点可见数据…')}</div>}
+      {error && <LoadError error={error} reload={reload} usesSavedConfig />}
+      {loading && <div className="loading-block">{t('正在逐个调仓日重放决策链，只使用各时点可见数据…')}</div>}
 
-      {!loading && !error && data && (
+      {data && (
         <div className="page-grid">
           <div className="app-card">
             <h3>{t('净值曲线（期初 = 1）')}</h3>
@@ -206,7 +198,7 @@ export default function BacktestPage() {
               <div className="page-grid grid-3" style={{ gap: 10 }}>
                 <div>
                   <div className="kpi-value">{fmtPct(data.ann_turnover)}</div>
-                  <div className="kpi-label">{t('年化换手率')}</div>
+                  <div className="kpi-label">{t('年化换手率（双边）')}</div>
                 </div>
                 <div>
                   <div className="kpi-value">{fmtPct(data.avg_rebalance_turnover)}</div>

@@ -8,6 +8,7 @@ interface RiskPerspective {
   role: 'aggressive' | 'conservative' | 'neutral'
   metric: string
   value: number
+  assessment: string
   metrics: Record<string, number | string>
 }
 
@@ -27,6 +28,7 @@ test('三人格固定展示后端值并支持中英移动端', async ({ page }) 
     aggressive.value = 0.9876
     aggressive.metrics.utilization = 0.9876
     conservative.value = 0.0456
+    conservative.assessment = 'headroom'  // 评语要和改过的余量相符，不借用真实决策当时的那一档
     conservative.metrics.headroom = 0.0456
     conservative.metrics.current = 0.1234
     conservative.metrics.limit = 0.2345

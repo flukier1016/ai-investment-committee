@@ -62,24 +62,3 @@ class AllocationConfig(BaseModel):
 
     def fingerprint_payload(self) -> dict:
         return self.model_dump()
-
-
-class PersonalityProfile(BaseModel):
-    """16 型投资性格 → 风险参数的透明映射结果（可选 Demo 功能）。"""
-
-    type_code: str
-    type_name: str
-    target_vol: float
-    max_drawdown: float
-    single_asset_cap: float
-    bond_floor: float
-    rebalance: str
-
-    def apply_to(self, config: AllocationConfig) -> AllocationConfig:
-        return config.model_copy(update={
-            "target_vol": self.target_vol,
-            "max_drawdown_tolerance": self.max_drawdown,
-            "single_asset_cap": min(self.single_asset_cap, 0.35),
-            "bond_floor": self.bond_floor,
-            "rebalance": self.rebalance,
-        })

@@ -1,19 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { EChartsOption } from 'echarts'
 import { api } from '../api'
+import { useScenario } from '../scenario'
 import type { DecisionTraceBundle, Scenario, TracedSignal } from '../types'
+import { useLoad } from '../useLoad'
 import {
   BUCKET_META, BUCKET_ORDER, CLASS_META, CLASS_ORDER, METHOD_META, chartTheme,
   fmtAsof, fmtDecisionId, fmtPct,
 } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import Chart from '../components/Chart'
-
-interface CompareResp {
-  base: DecisionTraceBundle
-  other: DecisionTraceBundle
-  bucket_diff: Record<string, number>
-}
+import { ScenarioListError } from '../components/Layout'
+import LoadError from '../components/LoadError'
 
 const selectStyle: React.CSSProperties = {
   font: 'inherit', padding: '6px 10px', border: '1px solid var(--line-strong)',
@@ -105,7 +103,7 @@ function ScenarioCard({ bundle, scenarioMeta, role, bucketMax }: {
         {BUCKET_ORDER.map((bid) => {
           const w = bundle.bucket_weights[bid] ?? 0
           return (
-            <div key={bid} style={{ display: 'grid', gridTemplateColumns: '64px 1fr 52px', gap: 8, alignItems: 'center', fontSize: 12 }}>
+            <div key={bid} style={{ display: 'grid', gridTemplateColumns: `${tf('64px', '86px')} 1fr 52px`, gap: 8, alignItems: 'center', fontSize: 12 }}>
               <span>{t(BUCKET_META[bid].label)}</span>
               <div className="bar">
                 <span style={{ width: `${bucketMax > 0 ? (w / bucketMax) * 100 : 0}%`, background: BUCKET_META[bid].color }} />
@@ -142,27 +140,10 @@ function ScenarioCard({ bundle, scenarioMeta, role, bucketMax }: {
 
 export default function ScenariosPage() {
   const { lang, theme } = usePrefs()  // 订阅语言/主题切换以触发重渲染
-  const [scenarios, setScenarios] = useState<Scenario[]>([])
+  const { scenarios, error: listError, reload: reloadList } = useScenario()
   const [baseId, setBaseId] = useState('recovery_2026')
   const [otherId, setOtherId] = useState('stagflation_2022')
-  const [data, setData] = useState<CompareResp | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    api.meta().then((m) => setScenarios(m.scenarios.scenarios)).catch((e: Error) => setError(e.message))
-  }, [])
-
-  useEffect(() => {
-    let alive = true
-    setLoading(true)
-    setError(null)
-    api.compare(baseId, otherId)
-      .then((d) => { if (alive) setData(d) })
-      .catch((e: Error) => { if (alive) setError(e.message) })
-      .finally(() => { if (alive) setLoading(false) })
-    return () => { alive = false }
-  }, [baseId, otherId])
+  const { data, error, loading, reload } = useLoad(api.compare, baseId, otherId)
 
   const baseMeta = scenarios.find((s) => s.id === baseId)
   const otherMeta = scenarios.find((s) => s.id === otherId)
@@ -224,7 +205,7 @@ export default function ScenariosPage() {
           <h2>{t('情景回放')}</h2>
           <p className="page-sub">{t('选择两个时点情景，用各自 as-of 之前可见的数据重算完整决策链，严防未来数据泄漏')}</p>
         </div>
-        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+        {listError ? <ScenarioListError error={listError} reload={reloadList} /> : <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
           <label className="scenario-picker">
             {t('基准情景 base')}
             <select style={selectStyle} value={baseId} onChange={(e) => setBaseId(e.target.value)}>
@@ -237,15 +218,15 @@ export default function ScenariosPage() {
               {scenarios.map((s) => <option key={s.id} value={s.id}>{t(s.label)}</option>)}
             </select>
           </label>
-        </div>
+        </div>}
       </div>
 
       <div className="demo-banner">{t('Demo 演示数据 · 非投资建议 · 两个情景由同一决策引擎重算，仅输入数据的可见时点不同')}</div>
 
-      {error && <div className="error-block">{error}</div>}
-      {loading && !error && <div className="loading-block">{t('正在按各自 as-of 时点重算两条决策链…')}</div>}
+      {error && <LoadError error={error} reload={reload} />}
+      {loading && <div className="loading-block">{t('正在按各自 as-of 时点重算两条决策链…')}</div>}
 
-      {!loading && !error && data && (
+      {data && (
         <div className="page-grid">
           <div className="page-grid grid-2">
             <ScenarioCard bundle={data.base} scenarioMeta={baseMeta} role={tf('base 基准', 'base')} bucketMax={bucketMax} />
@@ -271,7 +252,7 @@ export default function ScenariosPage() {
                 '); the differences come only from inputs visible before each as-of — the differing input fingerprints prove it, and no post-as-of data ever enters the computation.')}
             </p>
             <div className="table-scroll">
-              <table className="data-table">
+              <table className="data-table wordy">
                 <thead>
                   <tr><th>{t('情景')}</th><th>as-of</th><th>{t('输入指纹（前 12 位）')}</th><th>{t('宏观象限')}</th></tr>
                 </thead>

@@ -4,8 +4,9 @@
  *    Bayesian"（丢 Model）；可见方法名只能是五个英文全称。
  * 2) 组合驾驶舱「未来事件带」事件名必须走 t()，EN 下不残留中文短标签。
  * 3) 基点单位随语言取值（基点 / bp），不写死。
+ * 4) 源码里每个 t('…') 都有英文词条，漏了就会在英文界面里露出中文。
  */
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -53,4 +54,18 @@ test('基点单位随语言取值，不写死 bp（M5）', () => {
   expect(cockpit).toContain('fmtBp(data.avg_alpha_vs_equal)')
   // 利差台两处基点单位走 tf('基点', 'bp')
   expect(spread).toContain("tf('基点', 'bp')")
+})
+
+test('源码里每个 t() 文案都有英文词条', () => {
+  const files = ['App.tsx', 'prefs.tsx', 'scenario.tsx', 'meta.ts']
+  for (const folder of ['components', 'pages']) {
+    files.push(...readdirSync(fileURLToPath(new URL(`../src/${folder}`, import.meta.url))).map((f) => `${folder}/${f}`))
+  }
+  const dictionary = ['core', 'a', 'b'].map((name) => src(`i18n/dict-${name}.ts`)).join('\n')
+  const missing = files.flatMap((file) =>
+    [...src(file).matchAll(/\bt\(\s*'((?:[^'\\]|\\.)*[\u4e00-\u9fff](?:[^'\\]|\\.)*)'\s*\)/g)]
+      .map(([, text]) => text)
+      .filter((text) => !dictionary.includes(`'${text}':`))
+      .map((text) => `${file}: ${text}`))
+  expect(missing).toEqual([])
 })

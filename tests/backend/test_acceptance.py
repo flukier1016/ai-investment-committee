@@ -1,6 +1,11 @@
 """核心数据验收（任务书第十节 15 项，逐项对应）。"""
 
+import json
+import re
+from pathlib import Path
+
 import pandas as pd
+import pytest
 
 from app.domain import universe
 from app.domain.market_data import load_slice
@@ -150,3 +155,33 @@ def test_bundle_matches_record(record):
     assert bundle["posterior_ER"] == record.posterior_ER
     asset_targets = {a["id"]: a["target"] for a in bundle["assets"]}
     assert asset_targets == record.target_weights
+
+
+# 情景说明是给人读的，里面的月份、PMI、CPI、象限和方向必须是引擎当天看到、算出的那些
+@pytest.mark.parametrize("scenario_id, directions", [
+    ("recovery_2026", {"tsmom": {"cn_equity": 1}, "clock": {"cn_equity": 1}}),
+    ("stagflation_2022", {"tsmom": {"cn_equity": -1, "foreign_equity": -1, "commodity": 1}}),
+    ("overheat_2025", {"tsmom": {"commodity": -1, "cn_bond": 1}, "clock": {"commodity": 1, "cn_bond": -1}}),
+])
+def test_scenario_description_matches_the_engine(scenario_id, directions, config):
+    demo = Path(__file__).resolve().parents[2] / "data" / "demo"
+    scenarios = json.loads((demo / "scenarios.json").read_text(encoding="utf-8"))["scenarios"]
+    assert len(scenarios) == 3
+    scenario = next(s for s in scenarios if s["id"] == scenario_id)
+    month, pmi, move, cpi, regime = re.match(
+        r"最近公布的 (\d+) 月 PMI 为 ([\d.]+)，CPI 同比([升降])到 ([\d.]+)%，时钟判为(..)", scenario["description"]).groups()
+
+    macro = pd.read_csv(demo / "macro.csv")
+    published = macro[macro["publish_date"] <= scenario["asof"]]
+    latest, earlier = published.iloc[-1], published.iloc[-4]
+    assert (int(latest["month"][-2:]), latest["pmi_cn"], latest["cpi_yoy_cn"]) == (int(month), float(pmi), float(cpi))
+    assert (latest["cpi_yoy_cn"] > earlier["cpi_yoy_cn"]) == (move == "升")
+
+    record = run_decision(scenario_id, scenario["asof"], config)
+    signals = {s.method: s.values for s in record.signals_by_id.values()}
+    assert signals["clock"]["regime"] == regime and regime in scenario["label"]
+    for method, buckets in directions.items():
+        assert {b: signals[method][b] for b in buckets} == buckets
+    percentile = signals["erp"]["percentile"]
+    assert ("三年低位" in scenario["description"]) == (percentile <= 0.1)
+    assert ("三年高位" in scenario["description"]) == (percentile >= 0.9)

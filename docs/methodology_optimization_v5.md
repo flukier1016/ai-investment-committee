@@ -110,7 +110,7 @@ min 0.5 × y'Σy - Σ bᵢ ln(yᵢ)
 
 ### 3.3 性格问卷混淆风险偏好与治理权限
 
-问卷目前可以把默认 10% 的单资产上限提高到 25%—35%甚至更高的前端展示值。风险偏好可以改变目标波动率和战略风险预算，但不应放宽机构级集中度红线。
+问卷目前可以把默认 10% 的单资产上限提高到 25%—35%。风险偏好可以改变目标波动率和战略风险预算，但不应放宽机构级集中度红线。
 
 必须拆分：
 
@@ -120,10 +120,10 @@ effective_cap = min(governance_cap, profile_cap, asset_specific_cap)
 
 任何用户画像只能收紧、不能放宽 `governance_cap`。
 
-后端 `PersonalityProfile.apply_to()` 至少改为：
+后端下发性格类型时（`routes.py` 的 `config_defaults()`，现在取 `min(类型的上限, 0.35)`）至少改为：
 
 ```python
-"single_asset_cap": min(config.single_asset_cap, self.single_asset_cap)
+"single_asset_cap": min(AllocationConfig().single_asset_cap, t["single_asset_cap"])
 ```
 
 前端 `applyType()` 不再直接写入更大的 `single_asset_cap`；可以展示画像建议值，但保存配置时必须保留当前更严格值。启用 V5 后还要再与 `governance_single_asset_cap` 取最小值。

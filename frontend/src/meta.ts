@@ -65,13 +65,17 @@ import { tf, type Theme } from './prefs'
 export const fmtPct = (v: number | null | undefined, digits = 1): string =>
   v === null || v === undefined || Number.isNaN(v) ? '—' : `${(v * 100).toFixed(digits)}%`
 
-export const fmtPp = (v: number, digits = 1): string =>
-  `${v >= 0 ? '+' : ''}${(v * 100).toFixed(digits)}${tf('个百分点', 'pp')}`
+/** 先取整再定正负号：-0.0004 取一位小数是 0.0，不能写成 -0.0。 */
+const signed = (v: number, digits: number): string => {
+  const rounded = Number(v.toFixed(digits))
+  return `${rounded >= 0 ? '+' : '-'}${Math.abs(rounded).toFixed(digits)}`
+}
 
-export const fmtSignedPct = (v: number, digits = 1): string =>
-  `${v >= 0 ? '+' : ''}${(v * 100).toFixed(digits)}%`
+export const fmtPp = (v: number, digits = 1): string => `${signed(v * 100, digits)}${tf('个百分点', 'pp')}`
 
-export const fmtBp = (v: number): string => `${(v * 10000).toFixed(0)}${tf('基点', 'bp')}`
+export const fmtSignedPct = (v: number, digits = 1): string => `${signed(v * 100, digits)}%`
+
+export const fmtBp = (v: number): string => `${Math.round(v * 10000) + 0}${tf('基点', 'bp')}`
 
 const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 

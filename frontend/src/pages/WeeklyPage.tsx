@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { ScenarioPicker } from '../components/Layout'
 import DecisionLink from '../components/DecisionLink'
+import LoadError from '../components/LoadError'
 import { useScenario } from '../scenario'
 import {
   BUCKET_META, CLASS_META, METHOD_META, BUCKET_ORDER, CLASS_ORDER, LAYER_ZH,
   fmtAsof, fmtDecisionId, fmtPct, fmtPp, fmtSignedPct,
 } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
+import { useLoad } from '../useLoad'
 
 // ---- 本页局部类型（字段以 docs/api_samples/weekly.json 为准） ----
 
@@ -84,18 +85,8 @@ const check = (ok: boolean) => (ok ? '✓' : '✗')
 export default function WeeklyPage() {
   usePrefs()  // 订阅语言/主题切换以触发重渲染
   const { scenarioId } = useScenario()
-  const [data, setData] = useState<WeeklyData | null>(null)
-  const [err, setErr] = useState<Error | null>(null)
-
-  useEffect(() => {
-    let alive = true
-    setData(null)
-    setErr(null)
-    api.weekly(scenarioId)
-      .then((d) => { if (alive) setData(d as WeeklyData) })
-      .catch((e) => { if (alive) setErr(e as Error) })
-    return () => { alive = false }
-  }, [scenarioId])
+  const { data: loaded, error, reload } = useLoad(api.weekly, scenarioId)
+  const data = loaded as WeeklyData | null
 
   const exportMarkdown = () => {
     if (!data) return
@@ -141,8 +132,8 @@ export default function WeeklyPage() {
         {t('Demo 演示数据 · 非投资建议')}{data ? ` · ${data.data_note}` : ''}
       </div>
 
-      {err ? (
-        <div className="error-block">{err.message}</div>
+      {error ? (
+        <LoadError error={error} reload={reload} />
       ) : !data ? (
         <div className="loading-block">{t('周度纪要加载中…')}</div>
       ) : (
@@ -172,7 +163,7 @@ export default function WeeklyPage() {
                 const v = data.market_summary[b]
                 return (
                   <div key={b} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0' }}>
-                    <span style={{ width: 62, fontSize: 12.5, flexShrink: 0 }}>{t(BUCKET_META[b]?.label ?? b)}</span>
+                    <span style={{ width: tf('5em', '7.5em'), fontSize: 12.5, flexShrink: 0 }}>{t(BUCKET_META[b]?.label ?? b)}</span>
                     <HBar value={v} max={chgMax} color={v >= 0 ? 'var(--red)' : 'var(--green)'} />
                     <b className={`mono ${v >= 0 ? 'pos' : 'neg'}`} style={{ width: 58, textAlign: 'right', flexShrink: 0 }}>
                       {fmtSignedPct(v, 2)}
@@ -221,7 +212,7 @@ export default function WeeklyPage() {
                 const v = data.strategic_base[b]
                 return (
                   <div key={b} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0' }}>
-                    <span style={{ width: 62, fontSize: 12.5, flexShrink: 0 }}>{t(BUCKET_META[b]?.label ?? b)}</span>
+                    <span style={{ width: tf('5em', '7.5em'), fontSize: 12.5, flexShrink: 0 }}>{t(BUCKET_META[b]?.label ?? b)}</span>
                     <HBar value={v} max={baseMax} color={BUCKET_META[b]?.color ?? 'var(--teal)'} />
                     <b className="mono" style={{ width: 48, textAlign: 'right', flexShrink: 0 }}>{fmtPct(v, 1)}</b>
                   </div>

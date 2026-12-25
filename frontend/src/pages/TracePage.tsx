@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, savedConfig } from '../api'
+import { api } from '../api'
+import { savedConfig } from '../config'
 import { BUCKET_META, CLASS_META, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtPp } from '../meta'
 import { useScenario } from '../scenario'
 import { t, tf, usePrefs } from '../prefs'
 import { ScenarioPicker } from '../components/Layout'
+import LoadError from '../components/LoadError'
+import { useLoad } from '../useLoad'
 import type {
   BLView, BucketStance, CommitteeRiskPerspective, DecisionTraceBundle,
   RiskPerspectiveAssessment, TracedSignal,
@@ -18,6 +21,7 @@ const METHOD_INFO: Record<string, { name: string; color: string }> = {
   erp: { name: 'Equity Risk Premium', color: 'var(--method-erp)' },
   black_litterman: { name: 'Black-Litterman Model', color: 'var(--bl)' },
 }
+const MODE_LABELS: Record<string, string> = { demo: '演示模式', backtest: '回测中的一期', daily: '日更中的一天' }
 const LAYER_LABELS: Record<string, string> = { strategic: '战略底仓', tactical: '战术偏离' }
 const VIEW_TYPE_LABELS: Record<string, string> = {
   risk_budget: '风险预算', direction: '方向观点', regime: '宏观象限', percentile: '分位观点', abstain: '弃权',
@@ -52,15 +56,19 @@ function withThemeColors(bundle: DecisionTraceBundle): DecisionTraceBundle {
   }
 }
 
+/** 编号为空就按情景和保存的配置现算一份。 */
+async function loadBundle(decisionId: string, scenarioId: string): Promise<DecisionTraceBundle> {
+  return withThemeColors(await (decisionId ? api.decision(decisionId) : api.runDecision(scenarioId, savedConfig())))
+}
+
 interface DrawerState { kind: string; title: string; body: ReactNode }
 interface Selection { signalIds: string[]; viewId: string }
 
 export default function TracePage() {
   const { scenarioId } = useScenario()
-  const decisionId = useSearchParams()[0].get('decision')  // 从回测、日更等页点编号进来
+  const decisionId = useSearchParams()[0].get('decision') ?? ''  // 从回测、日更等页点编号进来
   usePrefs()  // 订阅主题/语言切换以触发重渲染
-  const [bundle, setBundle] = useState<DecisionTraceBundle | null>(null)
-  const [error, setError] = useState('')
+  const { data: bundle, error, reload } = useLoad(loadBundle, decisionId, scenarioId)
   const [drawer, setDrawer] = useState<DrawerState | null>(null)
   const [selection, setSelection] = useState<Selection>({ signalIds: [], viewId: '' })
   const [modalOpen, setModalOpen] = useState(false)
@@ -76,23 +84,14 @@ export default function TracePage() {
     setModalOpen(false)
   }, [])
 
-  useEffect(() => {
-    let current = true  // 连续切换时，先发出的请求可能后返回，不能盖掉新的
-    setBundle(null)
-    setError('')
-    closeAll()
-    const request = decisionId ? api.decision(decisionId) : api.runDecision(scenarioId, savedConfig())
-    request
-      .then((b) => { if (current) setBundle(withThemeColors(b)) })
-      .catch((e: Error) => { if (current) setError(e.message) })
-    return () => { current = false }
-  }, [scenarioId, decisionId, closeAll])
+  useEffect(closeAll, [bundle, closeAll])  // 换了决策，上一份的抽屉和弹窗不能留着
 
+  // 抽屉不挡背景，Esc 要自己接；工作台开着时 Esc 归它，由浏览器关，一次只退一层
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeAll() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !modalOpen) closeAll() }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [closeAll])
+  }, [closeAll, modalOpen])
 
   const derived = useMemo(() => {
     if (!bundle) return null
@@ -113,15 +112,35 @@ export default function TracePage() {
     return { bucketById, assetById, target, prior, viewMethodId, contribution, viewBucketIds, viewById, assetOrder }
   }, [bundle])
 
+  const header = (
+    <header className="page-head">
+      <div>
+        <h2>{t('决策溯源 · 一页式三层看板')}</h2>
+        <p className="page-sub">{t('中国投资者视角 · 27 项明细资产 · 五类目标权重与全链路归因 · 研究推演，非投资建议')}</p>
+      </div>
+      {decisionId
+        ? <Link className="pref-btn" to="/trace">{tf('正在看单次决策 · 回到当前情景', 'Viewing one decision · back to scenario')}</Link>
+        : <ScenarioPicker />}
+    </header>
+  )
   if (error) {
     return (
-      <div className="error-block">
-        {tf('决策数据加载失败：', 'Failed to load decision data: ')}{error}
-        {decisionId && <p><Link to="/trace">{tf('回到当前情景', 'Back to the current scenario')}</Link></p>}
-      </div>
+      <>
+        {header}
+        <LoadError error={error} reload={reload} usesSavedConfig={!decisionId}>
+          {decisionId && <Link to="/trace">{tf('回到当前情景', 'Back to the current scenario')}</Link>}
+        </LoadError>
+      </>
     )
   }
-  if (!bundle || !derived) return <div className="loading-block">{tf('正在执行完整计算链路并加载决策追踪数据包…', 'Running the full pipeline and loading the decision trace bundle…')}</div>
+  if (!bundle || !derived) {
+    return (
+      <>
+        {header}
+        <div className="loading-block">{tf('正在执行完整计算链路并加载决策追踪数据包…', 'Running the full pipeline and loading the decision trace bundle…')}</div>
+      </>
+    )
+  }
 
   const { bucketById, assetById, target, prior, viewMethodId, contribution, viewBucketIds, viewById, assetOrder } = derived
 
@@ -137,8 +156,8 @@ export default function TracePage() {
     if (!view) return
     setSelection({ signalIds: view.source_signal_ids, viewId })
     setDrawer({
-      kind: tf('Black-Litterman Model 观点', 'Black-Litterman View'),
-      title: `${METHOD_INFO[viewMethodId(view)].name} · ${view.label}`,
+      kind: tf('Black-Litterman Model 观点', 'Black-Litterman Model view'),
+      title: `${METHOD_INFO[viewMethodId(view)].name} · ${t(view.label)}`,
       body: <ViewDetails view={view} bundle={bundle} methodId={viewMethodId(view)} assetById={assetById}
         onOpenTrace={() => { setModalTab('trace'); setFocusViewId(viewId); setModalOpen(true) }} />,
     })
@@ -150,7 +169,7 @@ export default function TracePage() {
     setSelection({ signalIds: view.source_signal_ids, viewId })
     setDrawer({
       kind: t('归因'),
-      title: `${bucketById[bucketId].label} ${fmtPp(value)}`,
+      title: `${t(bucketById[bucketId].label)} ${fmtPp(value)}`,
       body: (
         <>
           <MethodBadge methodId={viewMethodId(view)} />
@@ -214,20 +233,12 @@ export default function TracePage() {
 
   return (
     <div className="trace-page">
-      <header className="page-head">
-        <div>
-          <h2>{t('决策溯源 · 一页式三层看板')}</h2>
-          <p className="page-sub">{t('中国投资者视角 · 27 项明细资产 · 五类目标权重与全链路归因 · 研究推演，非投资建议')}</p>
-        </div>
-        {decisionId
-          ? <Link className="pref-btn" to="/trace">{tf('正在看单次决策 · 回到当前情景', 'Viewing one decision · back to scenario')}</Link>
-          : <ScenarioPicker />}
-      </header>
-
+      {header}
       <div className="meta" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
         <span className="badge">{t('时点')} {fmtAsof(bundle.asof)}</span>
         <span className="badge">{fmtDecisionId(bundle.decision_id)}</span>
-        <span className="badge">{bundle.mode === 'demo' ? t('演示模式') : bundle.mode}</span>
+        <span className="badge">{t(MODE_LABELS[bundle.mode] ?? bundle.mode)}</span>
+        {!decisionId && savedConfig() && <Link className="badge" to="/config">{tf('按你保存的配置计算', 'Uses your saved settings')}</Link>}
         <span className="badge">{bundle.assets.length}{tf(' 项明细资产', ' assets')}</span>
         <span className="badge">{bundle.display_buckets.length}{tf(' 个汇总桶', ' buckets')}</span>
         <span className="badge mono" title={`${tf('输入指纹', 'Input fingerprint')} ${bundle.input_fingerprint}`}>{t('指纹')} {bundle.input_fingerprint.slice(0, 10)}</span>
@@ -323,7 +334,7 @@ export default function TracePage() {
       <section className="step-rail">
         {[
           { n: t('第一层'), c: 'var(--method-risk-parity)', h: t('四方法信号'), d: t('Risk Parity 负责战略底仓；其余三种方法形成战术观点。') },
-          { n: t('第二层'), c: 'var(--bl)', h: t('观点与 Black-Litterman Model 装配'), d: t('战略先验与战术观点经 Black-Litterman Model 融合为后验收益。') },
+          { n: t('第二层'), c: 'var(--bl)', h: t('观点与 Black-Litterman Model 装配'), d: t('战略先验与战术观点经 Black-Litterman Model 融合，得到每条观点的权重推力。') },
           { n: t('第三层'), c: 'var(--rose)', h: t('权重归因'), d: t('先看汇总结论，再追到观点、信号和输入摘要。') },
         ].map((s) => (
           <div key={s.n} className="step" style={{ ['--accent' as string]: s.c }}>
@@ -380,7 +391,7 @@ export default function TracePage() {
                     <span className="flow-path">
                       {isStrategic
                         ? <><b>{t('进入战略底仓')}</b> · {t('直接形成 Risk Parity 先验')}</>
-                        : <><b>{views.length} {tf('条 Black-Litterman Model 观点', 'Black-Litterman views')}</b>{views.length > 0 ? <> · {views.slice(0, 2).map((v) => t(v.label)).join(tf('、', ', '))}{views.length > 2 ? tf(' 等', ' …') : ''}</> : <> · {t('本批次弃权或中性')}</>}</>}
+                        : <><b>{views.length} {tf('条 Black-Litterman Model 观点', 'Black-Litterman Model views')}</b>{views.length > 0 ? <> · {views.slice(0, 2).map((v) => t(v.label)).join(tf('、', ', '))}{views.length > 2 ? tf(' 等', ' …') : ''}</> : <> · {t('本批次弃权或中性')}</>}</>}
                     </span>
                     <span className="flow-impact" style={{ color: isStrategic ? method.color : 'var(--bl)' }}>
                       {isStrategic ? t('底仓') : `${views.length}${tf(' 条', '')}`}
@@ -395,7 +406,7 @@ export default function TracePage() {
         {/* L2 BL 装配 */}
         <section className="section" data-step={t('第二层')} id="bl">
           <h2>{t('战术观点与 Black-Litterman Model 装配')}</h2>
-          <p className="section-sub">{t('直观看见战略先验与战术观点如何经贝叶斯融合，形成后验收益并推动目标权重。')}</p>
+          <p className="section-sub">{t('战略先验与战术观点经贝叶斯融合，得到每条观点的权重推力，再合成目标权重。')}</p>
           <div className="row-stack">
             <div>
               <div className="group-title" style={{ marginTop: 0 }}>{t('Black-Litterman Model 如何起作用')}</div>
@@ -429,8 +440,8 @@ export default function TracePage() {
                 <div className="bl-operator" aria-hidden="true">→</div>
                 <div className="bl-node output">
                   <div className="bl-node-kicker">{t('后验 · 融合输出')}</div>
-                  <strong>{t('后验收益 → 目标权重')}</strong>
-                  <p>{t('优化器生成目标，并保留每条观点的可闭合贡献。')}</p>
+                  <strong>{t('权重推力 λ → 目标权重')}</strong>
+                  <p>{t('底仓加上各观点的贡献，再投影到约束内；后验收益由同一组 λ 算出。')}</p>
                 </div>
               </div>
             </div>
@@ -580,11 +591,9 @@ export default function TracePage() {
                         const sumTarget = bucketAssets.reduce((s, a) => s + a.target, 0)
                         const ok = Math.abs(sumTarget - target[b.id]) < 1e-6
                         return (
-                          <div className="underlying-row" style={{ borderTop: '1px solid var(--line-strong)', fontWeight: 600 }}>
-                            <span className="asset-name">{t('桶内标的加总')}</span>
-                            <span className="num"></span>
-                            <span className="num"><b>{fmtPct(sumTarget)}</b></span>
-                            <span className="num" style={{ color: ok ? 'var(--green)' : 'var(--red)' }}>
+                          <div className="underlying-sum">
+                            <span>{t('桶内标的加总')} <b className="num">{fmtPct(sumTarget)}</b></span>
+                            <span style={{ color: ok ? 'var(--green)' : 'var(--red)' }}>
                               {ok ? t('✓ 等于桶目标') : t('✗ 与桶目标不符')} {fmtPct(target[b.id])}
                             </span>
                           </div>
@@ -628,7 +637,7 @@ export default function TracePage() {
                         <button key={key} className={`part ${value >= 0 ? 'positive' : 'negative'} ${selection.viewId === key ? 'selected' : ''}`}
                           style={{ ['--method-color' as string]: METHOD_INFO[methodId].color }}
                           onClick={() => openAttribution(b.id, key)}>
-                          <span className="part-method">{METHOD_INFO[methodId].name}</span> · {view?.label ?? key} {fmtPp(value)}
+                          <span className="part-method">{METHOD_INFO[methodId].name}</span> · {view ? t(view.label) : key} {fmtPp(value)}
                         </button>
                       )
                     })}
@@ -642,7 +651,7 @@ export default function TracePage() {
       </section>
 
       {/* ===== 委员会正反检验（规则抽取，无 LLM） ===== */}
-      <section className="panel" style={{ marginTop: 18 }}>
+      <section className="panel appendix-panel" style={{ marginTop: 18 }}>
         <h2>{t('委员会正反检验')}</h2>
         <p className="section-sub">{t('正反论据由规则从决策记录确定性抽取，每条可回跳血缘；无 LLM 参与。')}</p>
         <div className={`check ${bundle.committee_review.verdict.result === 'blocked' ? 'warn' : ''}`}
@@ -657,7 +666,7 @@ export default function TracePage() {
             <details key={c.id} className="attrib-drill" style={{ ['--asset-color' as string]: 'var(--rose)' }}>
               <summary>
                 <span style={{ color: 'var(--rose)' }}>{t('质疑')}</span>
-                <span className="weight-meta" style={{ flex: 1, textAlign: 'left', whiteSpace: 'normal' }}>{c.text}</span>
+                <span className="challenge-text">{c.text}</span>
               </summary>
               <div style={{ padding: '8px 10px', fontSize: 12.5, lineHeight: 1.7 }}>
                 <b style={{ color: 'var(--method-risk-parity)' }}>{t('回应')}</b>：{c.response.text}
@@ -725,20 +734,20 @@ export default function TracePage() {
       <p className="footnote">{t('Demo 演示数据 · 所有数字由后端确定性代码从数据快照计算，前端只读展示 · 非投资建议')}</p>
 
       {/* ===== 血缘抽屉 ===== */}
-      <aside className={`drawer ${drawer ? 'open' : ''}`} aria-live="polite">
+      <Dialog open={drawer !== null} className="drawer" label={`${drawer?.kind} · ${drawer?.title}`} onClose={closeAll}>
         <div className="drawer-head">
           <div>
-            <p className="label">{drawer?.kind ?? t('溯源')}</p>
-            <h3 className="drawer-title">{drawer?.title ?? t('血缘详情')}</h3>
+            <p className="label">{drawer?.kind}</p>
+            <h3 className="drawer-title">{drawer?.title}</h3>
           </div>
           <button className="icon-btn" title={t('关闭')} aria-label={t('关闭')} onClick={closeAll}>×</button>
         </div>
         <div className="drawer-body">{drawer?.body}</div>
-      </aside>
+      </Dialog>
 
       {/* ===== 技术工作台 ===== */}
-      <div className={`modal ${modalOpen ? 'open' : ''}`} role="dialog" aria-modal="true" aria-label={tf('Black-Litterman Model 技术细节', 'Black-Litterman Model technical details')}
-        onClick={(e) => { if ((e.target as HTMLElement).classList.contains('modal')) setModalOpen(false) }}>
+      <Dialog open={modalOpen} modal className="modal" onClose={() => setModalOpen(false)}
+        label={tf('Black-Litterman Model 技术细节', 'Black-Litterman Model technical details')}>
         <div className="modal-card">
           <div className="modal-head">
             <div>
@@ -767,12 +776,39 @@ export default function TracePage() {
             )}
           </div>
         </div>
-      </div>
+      </Dialog>
     </div>
   )
 }
 
 // ---------- 子组件 ----------
+
+/** 原生对话框：打开时焦点移进来，关掉后回到原来的按钮。modal 时背景不可点也不可 Tab 到，
+ *  点背景或按 Esc 都能关；否则只是盖在页面一侧，背景照常可用。 */
+function Dialog({ open, modal = false, className, label, onClose, children }: {
+  open: boolean
+  modal?: boolean
+  className: string
+  label: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  // 要赶在内容的 useEffect 之前打开：工作台里的滚动定位在 display: none 时不起作用
+  useLayoutEffect(() => {
+    const dialog = ref.current
+    if (!dialog || dialog.open === open) return
+    if (!open) dialog.close()
+    else if (modal) dialog.showModal()
+    else dialog.show()
+  }, [open, modal])
+  return (
+    <dialog ref={ref} className={`${className} ${open ? 'open' : ''}`} aria-label={open ? label : undefined} onClose={onClose}
+      onClick={(e) => { if (modal && e.target === ref.current) onClose() }}>
+      {children}
+    </dialog>
+  )
+}
 
 function RiskPerspectiveCards({ perspectives }: { perspectives: CommitteeRiskPerspective[] }) {
   const ordered = (['aggressive', 'conservative', 'neutral'] as const).flatMap((role) => {
@@ -1095,7 +1131,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
       title: t('推力合成与风控投影'),
       body: t('按每条观点的权重推力 λ 合成目标，再投影进禁止做空、单资产上限、波动预算与闭合约束。'),
       formula: 'w_target = Project(w_prior + Σλ_kP_k)',
-      live: <>{t('单观点推力上限')} ±<b>{fmtPct(maxTilt, 0)}</b> · {t('触发规则')} <b>{triggeredRules.length}</b>{tf(' 条', '')} · {t('风控段合计')}<b>{fmtPp(guardrailShift)}</b></>,
+      live: <>{t('单观点推力上限')} ±<b>{fmtPct(maxTilt)}</b> · {t('触发规则')} <b>{triggeredRules.length}</b>{tf(' 条', '')} · {t('风控段合计')}<b>{fmtPp(guardrailShift)}</b></>,
     },
   ]
 
@@ -1217,7 +1253,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                   </span>
                   <code>λ = {fmtPp(view.lambda)}{view.lambda !== view.lambda_raw ? tf(`（He-Litterman 原始 λ = ${fmtPp(view.lambda_raw)}）`, ` (raw He-Litterman λ = ${fmtPp(view.lambda_raw)})`) : ''}</code>
                   {rejected && <span className="small">{t('联合融合中被相关资产上更强的议案压过，按方向纪律未采纳')}</span>}
-                  {capped && <span className="small">{t('超出单观点推力上限')} ±{fmtPct(maxTilt, 0)}{t('已按 Idzorek 纪律截断')}</span>}
+                  {capped && <span className="small">{t('超出单观点推力上限')} ±{fmtPct(maxTilt)}{t('已按 Idzorek 纪律截断')}</span>}
                 </span>
               </div>
 

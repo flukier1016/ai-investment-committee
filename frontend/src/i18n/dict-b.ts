@@ -60,7 +60,7 @@ export const dictB: Record<string, string> = {
   '同窗口、同成本口径对比；负值如实呈现，不做粉饰。':
     'Same window, same cost basis; negative numbers shown as-is, no window dressing.',
   '换手与成本': 'Turnover & Costs',
-  '年化换手率': 'Annualized Turnover',
+  '年化换手率（双边）': 'Annualized Turnover (Two-Way)',
   '单次调仓平均换手（权重稳定性）': 'Avg Turnover per Rebalance (weight stability)',
   '单边交易成本': 'One-Way Trading Cost',
   'walk-forward 分折（样本外）': 'Walk-Forward Folds (Out-of-Sample)',

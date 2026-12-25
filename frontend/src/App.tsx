@@ -28,6 +28,7 @@ export default function App() {
         <Route path="/daily" element={<DailyPage />} />
         <Route path="/weekly" element={<WeeklyPage />} />
         <Route path="/spread-desk" element={<SpreadDeskPage />} />
+        <Route path="*" element={<Navigate to="/trace" replace />} />
       </Route>
     </Routes>
   )

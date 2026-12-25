@@ -30,7 +30,7 @@ export const dictA: Record<string, string> = {
   '，无需交易': ', no trade needed',
   '，触发调仓': ', rebalance triggered',
   '闭合状态': 'Closure Status',
-  '权重/归因/风控 已闭合': 'Weights / Attribution / Risk closed',
+  '权重与归因已闭合': 'Weights and attribution both close',
   '存在未闭合校验项': 'Unclosed checks present',
   '明细权重加总': 'Asset weight sum',
   '归因闭合': 'Attribution closure',
@@ -42,8 +42,8 @@ export const dictA: Record<string, string> = {
   '决策溯源 · 旗舰': 'Decision Trace · Flagship',
   '从数据输入、信号、观点到最终权重的三层全链路溯源':
     'Full three-layer trace from data inputs, signals and views to final weights',
-  '用当前配置在历史区间执行完整策略回测与归因':
-    'Run a full historical backtest with attribution using the current config',
+  '用当前配置逐期重放历史决策，对比基准与换手成本':
+    'Replay every historical decision with the current settings, against benchmarks and trading costs',
   '每日信号变化、权重漂移与调仓建议': 'Daily signal changes, weight drift and rebalance suggestions',
   '调整风险参数与约束，重新计算决策': 'Adjust risk parameters and constraints, then recompute the decision',
 
@@ -73,8 +73,9 @@ export const dictA: Record<string, string> = {
   '最大回撤容忍': 'Max Drawdown Tolerance',
   '现金下限': 'Cash Floor',
   '明细资产风险敞口上限（万元）': 'Per-Asset Exposure Caps (CNY 10k)',
-  '对单个明细资产设置绝对金额上限，随配置一并传入决策引擎；未列出的资产不设额外上限。':
-    'Set an absolute notional cap per asset, passed to the engine with the config; unlisted assets get no extra cap.',
+  '只作上限，低于它时不会加仓凑足': 'a ceiling only; the portfolio is never levered up to reach it',
+  '给单个资产设金额上限，填 0 表示不持有；没列出的资产只受单一资产上限约束。':
+    'Cap the amount held in a single asset. Enter 0 to exclude it; assets not listed only follow the single-asset cap.',
   '暂无明细上限，点击下方按钮新增。': 'No caps yet; click below to add one.',
   '删除': 'Remove',
   '＋ 新增一行': '+ Add Row',
@@ -94,8 +95,8 @@ export const dictA: Record<string, string> = {
   '前往决策溯源，查看这次计算的完整三层链路 →':
     'Open Decision Trace for the full three-layer path of this run →',
   '投资性格问卷（可选 Demo）': 'Investor Personality Quiz (Optional Demo)',
-  '8 题（每题 4 档单选）判定 16 型投资性格，并透明映射到风险参数与约束：只影响目标波动率、回撤容忍、上下限与调仓频率，不改变任何方法的话语权。':
-    '8 questions (4-point single choice) determine one of 16 investor types, mapped transparently to risk parameters and constraints: only target vol, drawdown tolerance, caps/floors and rebalance frequency — never any method\'s say.',
+  '8 题判定 16 型。激进或防守、求收益或求保本决定风险参数，长线或短线决定调仓频率，顺势或逆向只影响类型名称；不改变任何方法的话语权。':
+    'Eight questions, 16 types. Aggressive or defensive and return or preservation set the risk parameters; long or short term sets the rebalance frequency; trend or contrarian only names the type. No method gains or loses influence.',
   '计算我的类型': 'Compute My Type',
   '答完全部 8 题后可计算': 'Answer all 8 questions first',
   '你的类型：': 'Your type: ',

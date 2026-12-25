@@ -155,9 +155,12 @@ def meta() -> dict:
 
 @router.get("/config/defaults")
 def config_defaults() -> dict:
+    quiz = _legacy("personality_quiz")
+    # 性格类型可以放宽默认的单一资产上限，但最多到 35%
+    types = [{**t, "single_asset_cap": min(t["single_asset_cap"], 0.35)} for t in quiz.get("all_types", [])]
     return {
         "config": AllocationConfig().model_dump(),
-        "personality": _legacy("personality_quiz"),
+        "personality": {**quiz, "all_types": types},
         "note": "投资性格问卷只透明映射到风险参数与约束，不改变方法话语权",
     }
 
