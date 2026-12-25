@@ -18,6 +18,13 @@
 
 ## 未发布
 
+- **波动预算收得很紧也能求解**：目标波动在 1% 至 3% 时，风控投影的求解器会数值失败，决策
+  和回测接口直接返回 500。这是本批放大投影目标时引入的，由独立审查发现；现在换成等价的
+  范数约束再解一次，真正不可行的配置仍返回 400 并说明原因。
+  验收：`tests/backend/test_property_constraints.py::test_tight_volatility_budget_is_solved_not_crashed`、
+  `tests/backend/test_property_constraints.py::test_backtest_survives_a_tight_volatility_budget`、
+  `tests/backend/test_property_constraints.py::test_rounding_residual_never_pushes_a_full_group_over_its_limit`。
+
 - **四档宽度与夜间可读性**：九个页面在 390、820、1366、1920 像素下都不横向溢出，日夜
   两套主题的文字对比度都达到 WCAG AA。原先两套主题合计 23 处文字不达标（多数
   在夜间，最低 1.8:1），图表也沿用日间的深色；现在图表按主题取色，与 CSS 变量逐个核对。手机上
@@ -100,11 +107,11 @@
 
 - **风控投影与落库舍入解到位**：投影目标函数的量级只有 1e-9，低于求解器默认容差，
   会提前停在离最优解最多 4.8 个基点的地方，本来合规的组合也会被挪动 2 个基点并记成
-  风控动作；放大目标后按 KKT 条件核对，误差在 2e-7 以内。6 位舍入改为在约束内完成：
+  风控动作；放大目标后按 KKT 条件核对，误差在 2e-7 以内（波动预算绑定时约 2e-6）。6 位舍入改为在约束内完成：
   残差只给仍有余量的资产，不会把刚好顶在上限的资产推过界（原先 756 组参数里有 32 组
   越界，最多 2e-6），找不到合法去处就报错。归因闭合改为检查归还残差之前的真实误差，
   漏记一段观点会报红。阈值标签如实写 7.5%，不再四舍五入成 8%。默认配置的
-  `decision_id` 不变，单资产权重最多变化 1 个基点。
+  `decision_id` 不变；默认情景的单资产权重最多变化 1 个基点，55 个月末里最多 5.1 个基点。
   验收：`tests/backend/test_property_constraints.py::test_projection_leaves_feasible_portfolios_untouched_and_is_idempotent`、
   `tests/backend/test_property_constraints.py::test_projection_is_the_nearest_portfolio_not_just_a_compliant_one`、
   `tests/backend/test_property_constraints.py::test_persisted_weights_never_cross_a_limit`、
