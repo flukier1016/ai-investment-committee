@@ -243,28 +243,27 @@ def build_committee_review(record: DecisionRecord) -> dict:
     views = record.bl_inputs.get("views", [])
     challenges: list[dict] = []
 
-    # --- 质疑 1：被截断的观点（原始判断远强于最终采纳量） ---
-    capped = [v for v in views
-              if v.get("lambda", 0.0) != 0.0
-              and abs(v.get("lambda", 0.0)) < abs(v.get("lambda_raw", 0.0))]
+    # --- 质疑 1：碰到推力上限的观点（想要的比采纳的多） ---
+    limit = float(record.config.get("max_view_tilt", 0.05))
+    capped = [v for v in views if abs(v.get("lambda", 0.0)) >= round(limit, 6) > 0]
     for v in capped:
         method = _view_method(record, v)
         challenges.append({
             "id": f"challenge_capped_{v['view_id']}",
             "kind": "capped",
-            "text": f"「{v.get('label', v['view_id'])}」的原始推力 λ={v.get('lambda_raw', 0):+.4f} "
-                    f"被截断到 {v.get('lambda', 0):+.4f}——{METHOD_NAMES.get(method, method)} "
-                    "的判断强度远超最终采纳量，是否低估了该观点？",
+            "text": f"「{v.get('label', v['view_id'])}」碰到单观点推力上限，只采纳 "
+                    f"λ={v.get('lambda', 0):+.4f}。{METHOD_NAMES.get(method, method)} "
+                    "的判断比最终采纳量更强，是否低估了该观点？",
             "refs": {"view_id": v["view_id"], "signal_ids": v.get("source_signal_ids", [])},
             "response": {
-                "text": "截断是 Idzorek 式单观点推力上限的既定纪律：低波动腿的 λ 在无约束"
-                        "解中天然放大，不设上限会让单一观点主导整个组合。原始 λ 已完整"
-                        "落库，可在技术工作台复核。",
+                "text": "低波动腿的 λ 天然放大，不设上限会让一条观点主导整个组合。上限与融合"
+                        "一起求解，等于把它的置信度调低到刚好用满上限；全部观点都不设限时的 λ "
+                        f"是 {v.get('lambda_raw', 0):+.4f}，已落库，可在技术工作台复核。",
                 "refs": {"view_id": v["view_id"]},
             },
         })
 
-    # --- 质疑 2：未采纳的观点（方向纪律拒绝） ---
+    # --- 质疑 2：未采纳的观点（后验已越过它的目标） ---
     rejected = [v for v in views
                 if v.get("lambda", 0.0) == 0.0 and v.get("lambda_raw", 0.0) != 0.0]
     for v in rejected:
@@ -276,9 +275,8 @@ def build_committee_review(record: DecisionRecord) -> dict:
                     "被完全弃用（λ=0）——一位专家的意见被无视了？",
             "refs": {"view_id": v["view_id"], "signal_ids": v.get("source_signal_ids", [])},
             "response": {
-                "text": "联合贝叶斯融合中该观点被相关资产上更强的观点压过，原始 λ 与其自身"
-                        "判断方向相反；方向纪律选择显式置零并留痕，而不是让观点以反向"
-                        "出现在归因里误导审计。",
+                "text": "采纳其他观点之后，后验收益已达到或越过它自己的目标，再加码就会过头。"
+                        "方向纪律选择显式置零并留痕，不让观点以反向出现在归因里误导审计。",
                 "refs": {"view_id": v["view_id"]},
             },
         })
@@ -301,7 +299,7 @@ def build_committee_review(record: DecisionRecord) -> dict:
                 "refs": {"bucket": bucket, "view_ids": pos + neg},
                 "response": {
                     "text": "分歧本身是委员会架构的特性而非缺陷：各方法收益来源正交、"
-                            "失效场景错开。Black-Litterman 按各观点的不确定性 Ω 加权融合，"
+                            "失效场景错开。Black-Litterman Model 按各观点的不确定性 Ω 加权融合，"
                             f"{BUCKET_ZH.get(bucket, bucket)}的净偏离为 "
                             f"{sum(view_parts.values()) * 100:+.1f} 个百分点，"
                             "每一段贡献都可展开复核。",
@@ -361,7 +359,7 @@ def build_committee_review(record: DecisionRecord) -> dict:
         verdict = "clean_pass"
     else:
         verdict_text = (f"{len(views)} 条议案中 {len(adopted)} 条被采纳"
-                        f"（截断 {len(capped)}、未采纳 {len(rejected)}），"
+                        f"（触及上限 {len(capped)}、未采纳 {len(rejected)}），"
                         f"风控触发 {len(triggered)} 项均已投影处理"
                         + (f"，{len(record.degraded_inputs)} 项输入降级已留痕" if record.degraded_inputs else "")
                         + "；质询意见均有据可查，配置有保留地通过。")

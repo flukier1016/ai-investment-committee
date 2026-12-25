@@ -57,7 +57,7 @@ Risk Parity（唯一战略底仓）
    血缘、风控、审计的唯一权威（重点：第 3/5/7/8 节）
 2. `docs/reference/AI前端实现交接_三层溯源看板.md` —— 决策溯源页的验收标准（第 8 节）
 3. `docs/architecture.md` —— 当前实现的链路与「非教科书构造纪律」清单
-   （方向纪律、Q 锚定 π、Idzorek 截断、预算中性归因、约束式 RP——改引擎前必读）
+   （方向纪律、Q 锚定 π、观点倾斜上限、预算中性归因、约束式 RP——改引擎前必读）
 4. `docs/data_migration.md` —— 旧静态页数据的迁移与废弃口径
 
 ## 四、代码地图
@@ -69,7 +69,7 @@ backend/app/domain/
   risk_parity.py   四大类风险预算 ERC + 桶内逆波动率 + 约束式投影（唯一战略层）
   signals.py       四方法 TracedSignal（含 abstain_signal 工厂、REGIME_TILTS）
   views.py         信号 → P/Q/Ω（Q = P·π + 信号倾斜；Ω=(1-c)/c·3τ·PΣPᵀ）
-  black_litterman.py  He-Litterman λ + 方向纪律 + Idzorek 倾斜截断
+  black_litterman.py  He-Litterman λ，方向纪律和倾斜上限一起求解
   guardrails.py    CVXPY 投影 min‖w−w0‖_{Σ+εI}（InfeasibleConstraintsError 响亮失败）
   pipeline.py      端到端编排 + 归因闭合 + DecisionRecord（run_decision_cached 有 lru）
   backtest.py      月度 walk-forward（委员会与基准同成本口径：目标 vs 漂移持仓）
@@ -94,9 +94,9 @@ scripts/generate_demo_data.py   固定种子合成数据（改动后必须重跑
 
 ## 五、已踩过的坑（别再踩）
 
-- **BL λ 爆炸**：低波动腿（中国债券）的观点 λ 天然放大，已用 Idzorek 截断
-  （`max_view_tilt`）；被支配观点会反号，已用方向纪律置零。改融合逻辑前先读
-  `black_litterman.py` 的注释块。
+- **BL λ 爆炸**：低波动腿（中国债券）的观点 λ 天然放大，每条观点设了倾斜上限
+  （`max_view_tilt`）；目标已被越过的观点会反号，按方向纪律取 0。两条界限必须和融合一起求解，
+  解完再逐条截断会让桶的后验与 BL 相反。改融合逻辑前先读 `black_litterman.py` 的注释块。
 - **现金是零方差资产**：不许给现金建 BL 观点（退化为硬约束）；投影度量必须
   Σ+εI（纯 Σ 下现金漂移零成本）。
 - **象限概率 < 50%**：时钟观点强度锚定均匀先验 0.25（`(prob−0.25)/0.75`），
@@ -172,8 +172,8 @@ scripts/generate_demo_data.py   固定种子合成数据（改动后必须重跑
 
 - 后端 417 项通过、1 项跳过（Docker 冒烟，需 `RUN_DOCKER_SMOKE=1`）；e2e 45 项
 - 已完成：九模块前端、三层溯源旗舰页、技术工作台计算流水线、日/夜主题、
-  中英双语、决策-结果闭环账本（回测 54 期回填：TSMOM 50.9%、Clock 54.3%、
-  ERP 51.4%、象限 56.6% 命中，月均相对等权 α +28.7bp）、委员会正反检验、类型化数据错误、
+  中英双语、决策-结果闭环账本（回测 54 期回填：TSMOM 50.4%、Clock 54.3%、
+  ERP 51.4%、象限 56.6% 命中，月均相对等权 α +30.6bp）、委员会正反检验、类型化数据错误、
   分级降级、LLM 契约预埋、CI 确定性断言
 - 数据为固定种子合成（2020-01~2026-07，8 段 regime），改生成器必须同步提交 CSV
 - 另一个仓库 `flukier1016/asset-allocation-kb` 是本项目的前身+知识库，

@@ -1,7 +1,7 @@
 """Black-Litterman 数学性质防线。
 
 防止融合公式被改坏而权重仍“看起来合理”：无观点时后验等于先验、与手算两资产
-例子逐项对拍、与信息矩阵形式的独立公式对拍、置信度单调、方向纪律与截断。
+例子逐项对拍、与信息矩阵形式的独立公式对拍、置信度单调、方向纪律和上限与融合一起求解。
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ def test_matches_information_form_and_reverse_optimization(seed):
     expected = np.linalg.solve(prior_info + view_info @ pick,
                                prior_info @ (DELTA * sigma @ w) + view_info @ q)
     np.testing.assert_allclose(result.mu_bl, expected, rtol=1e-7, atol=1e-12)
-    # 没有观点被截断或弃用时，“实际采纳”的后验就是教科书后验
+    # 没有观点碰到界限时，“实际采纳”的后验就是教科书后验
     if result.lambdas == result.lambdas_raw:
         np.testing.assert_allclose(result.mu_adopted, expected, rtol=1e-7, atol=1e-12)
     # He-Litterman：(δΣ)⁻¹μ = w + Σ λ_raw·P，后验收益反推的组合就是先验加各观点
@@ -100,20 +100,79 @@ def test_higher_confidence_moves_posterior_monotonically_toward_the_view(seed):
     assert gaps[0] < abs(prior_view - q[0]), "再低的置信度也应朝观点方向移动"
 
 
+@pytest.mark.parametrize("cap,expected", [(1.0, [0.30, 0.0]), (0.25, [0.25, 0.0]), (0.05, [0.05, 0.025])])
+def test_limits_are_solved_together_with_the_views_by_hand(cap, expected):
+    """同一资产（方差 4%）上两条看多观点，想加 6% 和 1% 的收益，Ω 都等于 τσ²=0.002。
+    H=δ(σ²+Ω/τ)：对角 0.2、非对角 0.1。不设限时 λ=(0.367, −0.133)：第二条被第一条推过了头。
+    第二条按方向纪律取 0 之后，第一条必须重解成 0.06/0.2=0.30，留着 0.367 就把倾斜加过了头；
+    第一条碰到 5% 的上限后，第二条又有了空间：(0.01−0.1×0.05)/0.2=0.025。"""
+    order, sigma, w = ["one", "two"], np.diag([0.04, 0.01]), np.array([0.5, 0.5])
+    views = [_view("strong", {"one": 1.0}, 0.05 + 0.06, 0.002), _view("mild", {"one": 1.0}, 0.05 + 0.01, 0.002)]
+    result = run_bl(w, sigma, views, order, DELTA, TAU, max_view_tilt=cap)
+    assert result.lambdas_raw == pytest.approx([0.011 / 0.03, -0.004 / 0.03], abs=1e-12)
+    assert result.lambdas == pytest.approx(expected, abs=1e-12)
+
+
 @pytest.mark.parametrize("seed", range(20))
 def test_direction_discipline_cap_and_budget_neutral_contributions(seed):
-    order, sigma, w, views, pick, q, _ = _random_case(seed, k=4)
+    order, sigma, w, views, pick, q, omega = _random_case(seed, k=4)
     cap = 0.03
     result = run_bl(w, sigma, views, order, DELTA, TAU, max_view_tilt=cap)
-    excess = q - pick @ (DELTA * sigma @ w)
-    for lam, raw, sign in zip(result.lambdas, result.lambdas_raw, np.sign(excess), strict=True):
-        assert abs(lam) <= cap
-        assert lam * sign >= 0, "观点不得反向出现在归因里"
-        assert lam == (0.0 if raw * sign < 0 else pytest.approx(np.clip(raw, -cap, cap)))
+    direction = np.sign(q - pick @ (DELTA * sigma @ w))
+    # 其他观点不动时，这条观点还想要的 λ：与它的目标离采纳后的后验还差多少成正比
+    wanted = TAU / DELTA * (q - pick @ result.mu_adopted) / omega * direction
+    for lam, ideal in zip(np.array(result.lambdas) * direction, wanted, strict=True):
+        assert 0 <= lam <= cap, "观点不得反向出现在归因里，也不得超过上限"
+        if lam == 0:
+            assert ideal <= 1e-9, "只有后验已越过目标的观点才能弃用"
+        elif lam == cap:
+            assert ideal >= cap - 1e-9, "还想要更多的观点才会停在上限"
+        else:
+            assert lam == pytest.approx(ideal, abs=1e-9)
     for contribution in result.view_contribs:
         assert contribution.sum() == pytest.approx(0.0, abs=1e-12)
     np.testing.assert_allclose(w + np.sum(result.view_contribs, axis=0), result.w_uncon, atol=1e-12)
     assert result.w_uncon.sum() == pytest.approx(1.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_views_at_a_limit_equal_textbook_views_with_less_confidence(seed):
+    """上限不是另加的规则：把碰到上限的观点调低置信度、把未采纳的拿掉，教科书 BL 给出同一个答案。"""
+    order, sigma, w, views, pick, q, omega = _random_case(seed, k=4)
+    result = run_bl(w, sigma, views, order, DELTA, TAU, max_view_tilt=0.03)
+    kept = [k for k, lam in enumerate(result.lambdas) if lam != 0]
+    implied = [TAU / DELTA * (q[k] - pick[k] @ result.mu_adopted) / result.lambdas[k] for k in kept]
+    assert all(after >= omega[k] * (1 - 1e-9) for k, after in zip(kept, implied)), "只会调低置信度"
+    textbook = run_bl(w, sigma, [views[k].model_copy(update={"Omega": om}) for k, om in zip(kept, implied)],
+                      order, DELTA, TAU, max_view_tilt=1e9)
+    np.testing.assert_allclose(textbook.lambdas, [result.lambdas[k] for k in kept], rtol=1e-7, atol=1e-12)
+    np.testing.assert_allclose(textbook.mu_bl, result.mu_adopted, rtol=1e-9, atol=1e-12)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_raising_confidence_never_weakens_the_view(seed):
+    """其他观点都在、上限也生效时仍要成立：先解再逐条截断的旧做法在这里会倒退。"""
+    order, sigma, w, views, pick, q, _ = _random_case(seed, k=4)
+    direction = np.sign(q - pick @ (DELTA * sigma @ w))
+    for k, view in enumerate(views):
+        variance = float(3 * TAU * pick[k] @ sigma @ pick[k])
+        pushes, returns = [], []
+        for confidence in (0.05, 0.2, 0.4, 0.6, 0.8, 0.95):
+            changed = view.model_copy(update={"Omega": (1 - confidence) / confidence * variance})
+            result = run_bl(w, sigma, [*views[:k], changed, *views[k + 1:]], order, DELTA, TAU, max_view_tilt=0.03)
+            pushes.append(result.lambdas[k] * direction[k])
+            returns.append(float(pick[k] @ result.mu_adopted) * direction[k])
+        assert all(b >= a - 1e-12 for a, b in zip(pushes, pushes[1:])), pushes
+        assert all(b >= a - 1e-12 for a, b in zip(returns, returns[1:])), returns
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_the_order_of_the_views_does_not_matter(seed):
+    order, sigma, w, views, *_ = _random_case(seed, k=6)
+    shuffled = np.random.default_rng(seed).permutation(len(views))
+    result = run_bl(w, sigma, views, order, DELTA, TAU, max_view_tilt=0.03)
+    again = run_bl(w, sigma, [views[i] for i in shuffled], order, DELTA, TAU, max_view_tilt=0.03)
+    np.testing.assert_allclose(again.lambdas, np.array(result.lambdas)[shuffled], atol=1e-11)
 
 
 @pytest.mark.parametrize("cap", [0.005, 0.03])
@@ -126,4 +185,4 @@ def test_reported_posterior_only_counts_the_views_that_moved_the_weights(cap):
         np.testing.assert_allclose(np.linalg.solve(DELTA * sigma, result.mu_adopted),
                                    w + np.array(result.lambdas) @ pick, atol=1e-8)
         truncated += result.lambdas != result.lambdas_raw
-    assert truncated >= 15, "对照：样本里确实有被截断或弃用的观点"
+    assert truncated >= 15, "对照：样本里确实有碰到界限的观点"

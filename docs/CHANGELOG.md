@@ -18,6 +18,14 @@
 
 ## 未发布
 
+- **观点的上限和融合一起求解**：原先解出全部观点的推力之后再逐条截断，被截掉的观点留下一批用来抵消它的反向
+  推力。滞胀情景里 Black-Litterman 判断中国股票该降 68 个基点，落库的后验却是升 15 个；把看空它的观点调高
+  置信度，仓位反而从 0 加到 4.4%。现在上限和方向纪律写进同一个目标函数一起解，提高一条观点的置信度不会再
+  削弱它自己，未采纳的观点由 44 条减到 11 条（月度回测 479 条里）。组合年化由 0.60% 到 0.97%，最大回撤由
+  −4.20% 到 −3.75%。
+  验收：`tests/backend/test_property_black_litterman.py::test_raising_confidence_never_weakens_the_view`、
+  `tests/backend/test_property_black_litterman.py::test_views_at_a_limit_equal_textbook_views_with_less_confidence`。
+
 - **周末的决策不再倒回周五买入**：宏观数据常在周末公布，用它做的决策在结果账本里却从上周五收盘起算
   收益；现在按下一个交易日的收盘建仓。持有期内的行情后来修订了，已解算的结果也跟着重算。
   验收：`tests/backend/test_outcomes_committee.py::test_weekend_decision_is_bought_at_the_next_close`、

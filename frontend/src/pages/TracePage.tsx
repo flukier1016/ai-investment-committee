@@ -1121,7 +1121,8 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
   // 本批次代入值（全部来自 DecisionRecord，前端只做展示换算）
   const anchorOf = (v: BLView) => Object.entries(v.P).reduce((s, [aid, w]) => s + w * (bundle.prior.pi[aid] ?? 0), 0)
   const adopted = views.filter((v) => v.lambda !== 0)
-  const cappedViews = views.filter((v) => v.lambda !== 0 && Math.abs(v.lambda) < Math.abs(v.lambda_raw))
+  const atCap = (v: BLView) => Math.abs(v.lambda) >= maxTilt - 1e-6
+  const cappedViews = views.filter(atCap)
   const rejectedViews = views.filter((v) => v.lambda === 0 && v.lambda_raw !== 0)
   const piValues = Object.values(bundle.prior.pi_buckets)
   const confValues = views.map((v) => v.confidence)
@@ -1149,9 +1150,9 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
     {
       no: tf('叁', '3'), stage: t('合议'), color: 'var(--bl)',
       title: t('Black-Litterman Model 贝叶斯融合'),
-      body: t('观点与先验按不确定性加权融合；置信度越低，观点对后验收益与权重推力的话语权越小。'),
+      body: t('观点与先验按不确定性加权融合，单观点推力上限和方向纪律放进同一次求解；置信度越低，观点对后验收益与权重推力的话语权越小。'),
       formula: 'λ = (τ/δ)(PτΣPᵀ+Ω)⁻¹(Q−Pπ) · μ = π + δΣPᵀλ',
-      live: <>τ = <b>{tau}</b> · {t('采纳')} <b>{adopted.length}</b> · {t('截断')} <b>{cappedViews.length}</b> · {t('未采纳')} <b>{rejectedViews.length}</b></>,
+      live: <>τ = <b>{tau}</b> · {t('采纳')} <b>{adopted.length}</b> · {t('触及上限')} <b>{cappedViews.length}</b> · {t('未采纳')} <b>{rejectedViews.length}</b></>,
     },
     {
       no: tf('肆', '4'), stage: t('守界'), color: 'var(--rose)',
@@ -1171,7 +1172,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
         <span className="calc-stat" style={{ borderColor: 'var(--method-cta)' }}>Time Series Momentum <b>{methodCount('tsmom')}</b></span>
         <span className="calc-stat" style={{ borderColor: 'var(--method-clock)' }}>Merrill Lynch Investment Clock <b>{methodCount('clock')}</b></span>
         <span className="calc-stat" style={{ borderColor: 'var(--method-erp)' }}>Equity Risk Premium <b>{methodCount('erp')}</b></span>
-        <span className="calc-stat">{t('采纳')} <b>{adopted.length}</b> · {t('截断')} <b>{cappedViews.length}</b> · {t('未采纳')} <b>{rejectedViews.length}</b></span>
+        <span className="calc-stat">{t('采纳')} <b>{adopted.length}</b> · {t('触及上限')} <b>{cappedViews.length}</b> · {t('未采纳')} <b>{rejectedViews.length}</b></span>
       </div>
 
       <div className="calc-pipeline">
@@ -1198,7 +1199,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
           const negativeSum = entries.reduce((s, [, v]) => s + Math.abs(Math.min(v, 0)), 0)
           const anchor = anchorOf(view)
           const tilt = view.tilt ?? view.Q - anchor
-          const capped = view.lambda !== 0 && Math.abs(view.lambda) < Math.abs(view.lambda_raw)
+          const capped = atCap(view)
           const rejected = view.lambda === 0 && view.lambda_raw !== 0
           const shownEntries = entries.slice(0, 6)
           const impacted = viewBucketIds(view)
@@ -1215,7 +1216,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                   <div className="trace-view-title">
                     {t(view.label)}
                     {rejected && <span className="calc-badge reject">{t('未采纳')}</span>}
-                    {capped && <span className="calc-badge cap">{t('已截断')}</span>}
+                    {capped && <span className="calc-badge cap">{t('触及上限')}</span>}
                     {!rejected && !capped && <span className="calc-badge ok">{t('已采纳')}</span>}
                   </div>
                   <div className="sid">{view.view_id}</div>
@@ -1281,8 +1282,9 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                     }}></span>
                   </span>
                   <code>λ = {fmtPp(view.lambda)}{view.lambda !== view.lambda_raw ? tf(`（He-Litterman 原始 λ = ${fmtPp(view.lambda_raw)}）`, ` (raw He-Litterman λ = ${fmtPp(view.lambda_raw)})`) : ''}</code>
-                  {rejected && <span className="small">{t('联合融合中被相关资产上更强的议案压过，按方向纪律未采纳')}</span>}
-                  {capped && <span className="small">{t('超出单观点推力上限')} ±{fmtPct(maxTilt)}{t('已按 Idzorek 纪律截断')}</span>}
+                  {rejected && <span className="small">{t('采纳其他议案后，后验收益已达到或越过它的目标，按方向纪律未采纳')}</span>}
+                  {capped && <span className="small">{t('已到单观点推力上限，等于把置信度调低到刚好用满上限')}</span>}
+                  {!rejected && !capped && view.lambda !== view.lambda_raw && <span className="small">{t('其他议案碰到上限后一起重解，λ 与原始值不同')}</span>}
                 </span>
               </div>
 

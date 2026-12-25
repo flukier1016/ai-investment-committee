@@ -185,8 +185,8 @@ export const dictCore: Record<string, string> = {
   '页面只读展示落库的参数、公式和输入血缘，不在浏览器里重新估计协方差或改写权重；复算由后端按编号里的日期、情景和参数从数据文件重跑。':
     'This page only displays stored parameters, formulas and input lineage; it never re-estimates covariance or rewrites weights in the browser. To reproduce a decision, the backend reruns it from the data files with the date, scenario and settings in its ID.',
   '本批次观点议案': 'View proposals this batch ',
-  '采纳': 'Adopted', '截断': 'Capped', '未采纳': 'Rejected',
-  '已采纳': 'Adopted', '已截断': 'Capped',
+  '采纳': 'Adopted', '触及上限': 'At cap', '未采纳': 'Rejected',
+  '已采纳': 'Adopted',
   '立本': 'ANCHOR', '集议': 'CONVENE', '合议': 'FUSE', '守界': 'GUARD',
   'Risk Parity 反推战略先验': 'Back Out the Prior from Risk Parity',
   '先由协方差与四大类风险预算得到战略底仓，再反向求隐含均衡收益，作为一切观点的锚。':
@@ -197,8 +197,8 @@ export const dictCore: Record<string, string> = {
     'P defines exposure; Q anchors on the implied prior plus a signal tilt; a fixed formula maps confidence to uncertainty Ω.',
   '议案': 'Proposals ',
   'Black-Litterman Model 贝叶斯融合': 'Black-Litterman Model Bayesian Fusion',
-  '观点与先验按不确定性加权融合；置信度越低，观点对后验收益与权重推力的话语权越小。':
-    'Views and prior fuse weighted by uncertainty; lower confidence means less say over posterior returns and weight pushes.',
+  '观点与先验按不确定性加权融合，单观点推力上限和方向纪律放进同一次求解；置信度越低，观点对后验收益与权重推力的话语权越小。':
+    'Views and prior fuse weighted by uncertainty, with the per-view push cap and direction discipline solved in the same step; lower confidence means less say over posterior returns and weight pushes.',
   '推力合成与风控投影': 'Compose Pushes & Project Through Risk',
   '每条观点按推力 λ 加到底仓上，所需资金按底仓比例由全部资产分摊，再投影进禁止做空、单资产上限、波动预算与闭合约束。':
     'Each view pushes the base by λ, funded pro rata from every holding; the result is projected into the long-only, single-asset, volatility and closure constraints.',
@@ -212,8 +212,9 @@ export const dictCore: Record<string, string> = {
   '绝对观点腿': 'Absolute leg', '多头腿': 'Long leg', '空头腿': 'Short leg',
   '…另': '… ', '项，完整暴露见观点矩阵': ' more; see View Matrix for full exposure',
   '置信度越低 → Ω 越大 → 该议案在合议中的话语权越小': 'Lower confidence → larger Ω → less say in the fusion',
-  '联合融合中被相关资产上更强的议案压过，按方向纪律未采纳': 'Outweighed in joint fusion by stronger proposals on related assets; rejected by direction discipline',
-  '超出单观点推力上限': 'Exceeds per-view push cap ', '已按 Idzorek 纪律截断': '; capped per Idzorek discipline',
+  '采纳其他议案后，后验收益已达到或越过它的目标，按方向纪律未采纳': 'The other adopted proposals already take the posterior to or past its target, so direction discipline leaves it out',
+  '已到单观点推力上限，等于把置信度调低到刚好用满上限': 'At the per-view push cap, as if its confidence were lowered until it just fills the cap',
+  '其他议案碰到上限后一起重解，λ 与原始值不同': 'Re-solved together with the proposals at their cap, so λ differs from the raw value',
   'He-Litterman 原始': 'raw He-Litterman',
   '推力刻度': 'Push scale',
 

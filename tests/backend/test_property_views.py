@@ -16,6 +16,7 @@ import pytest
 from app.domain import universe
 from app.domain.black_litterman import run_bl
 from app.domain.covariance import shrunk_covariance
+from app.domain.guardrails import apply_guardrails
 from app.domain.market_data import MarketSlice, load_slice
 from app.domain.pipeline import run_decision
 from app.domain.signals import TSMOM_SCORE_CAP, clock_signal, erp_signal, tsmom_signal
@@ -111,6 +112,23 @@ def test_black_litterman_can_be_replayed_from_the_record_alone(replay, config):
     for view, lam, raw in zip(views, result.lambdas, result.lambdas_raw, strict=True):
         assert lam == pytest.approx(view.lam, abs=5e-6), view.view_id
         assert raw == pytest.approx(view.lam_raw, rel=1e-3, abs=5e-6), view.view_id
+
+
+def test_more_confidence_moves_the_final_weights_the_views_way(replay, config):
+    """只调高一条观点的置信度，它看好（看空）的资产在风控之后的合计仓位不能减少（增加）。
+    先解再截断的旧做法在滞胀情景里相反：越看空中国股票，仓位越高，从 0 加到 4.4%。"""
+    record, order, sigma = replay
+    views = [View.model_validate(v) for v in record.bl_inputs["views"]]
+    prior = np.array([record.prior.w_strategic[a] for a in order])
+    for k, view in enumerate(views):
+        legs = np.sign(_exposure(record.bl_inputs["views"][k], order)) * np.sign(view.tilt)
+        held = []
+        for confidence in (0.05, 0.5, 0.95):
+            omega = (1 - confidence) / confidence * view.view_variance
+            changed = [*views[:k], view.model_copy(update={"Omega": omega}), *views[k + 1:]]
+            result = run_bl(prior, sigma, changed, order, record.prior.delta, record.prior.tau, config.max_view_tilt)
+            held.append(float(legs @ apply_guardrails(result.w_uncon, sigma, order, config)[0]))
+        assert all(b >= a - 1e-6 for a, b in zip(held, held[1:])), (view.view_id, held)
 
 
 # ---- 信号公式：用自造行情手算 ----

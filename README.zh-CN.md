@@ -69,8 +69,8 @@
   被修订或引擎升级后，同一编号会返回重算的结果，旧记录改名留档。
 - 27 项明细资产、7 个资产桶、5 大类权重分别严格加总为 1。
 - 每桶满足 `prior + Σ观点贡献 + guardrail = target` 的预算中性闭合。
-- `Q` 锚定先验隐含收益 `π`；观点方向与最终贡献方向一致；单观点倾斜执行
-  Idzorek 式截断。
+- `Q` 锚定先验隐含收益 `π`；观点方向与最终贡献方向一致；单观点倾斜上限与融合一起求解，
+  提高一条观点的置信度不会削弱它自己。
 - 核心数据失败会中止；可选战术输入失败只允许显式 `abstain`，不得自由文本回退。
 - 所有持久化写入使用唯一临时名和 `os.replace`，避免并发半写。
 
@@ -365,7 +365,7 @@ Demo 输入（合成行情 / point-in-time 宏观 / Equity Risk Premium 输入�
   → Time Series Momentum / Merrill Lynch Investment Clock /
     Equity Risk Premium 战术信号（无效输入显式弃权）
   → 观点标准化：P 腿归一；Q = P·π + 信号倾斜；Ω = (1−c)/c·3τ·PΣPᵀ
-  → Black-Litterman Model：π = δΣw_prior；方向纪律；Idzorek 倾斜上限
+  → Black-Litterman Model：π = δΣw_prior；方向纪律和单观点倾斜上限一起求解
   → CVXPY 风控投影（long-only / 单资产与桶上限 / 债券底仓 / 波动预算）
   → 27 明细资产 → 7 桶 → 5 大类（严格闭合）
   → 归因：prior + Σ观点段 + guardrail = target

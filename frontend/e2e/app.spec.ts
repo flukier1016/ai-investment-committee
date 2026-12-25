@@ -188,9 +188,14 @@ test('观点的净影响和归因去向都加得起来', async ({ page }) => {
     expect(Math.abs(chips.reduce((sum, text) => sum + points(text), 0)), chips.join(' ')).toBeLessThan(0.05 * (chips.length + 1))
   }
 
-  // 没采纳的观点推力为零：不带正负号，也不用代表加减仓的红绿色
-  const neutral = await page.locator('.trace-line > b').first().evaluate((node) => getComputedStyle(node).color)
-  const rejected = page.locator('.trace-view-card', { has: page.locator('.calc-badge.reject') }).locator('.view-impact')
+  // 没采纳的观点推力为零：不带正负号，也不用代表加减仓的红绿色。最新情景里有这样的观点
+  const latest = await page.context().newPage()
+  await latest.addInitScript(() => localStorage.setItem('ai_committee_scenario_v1', 'recovery_2026'))
+  await latest.goto('/trace')
+  await latest.getByText('打开技术工作台').click()
+  await latest.getByRole('tab', { name: '计算过程与溯源' }).click()
+  const neutral = await latest.locator('.trace-line > b').first().evaluate((node) => getComputedStyle(node).color)
+  const rejected = latest.locator('.trace-view-card', { has: latest.locator('.calc-badge.reject') }).locator('.view-impact')
   expect(await rejected.count()).toBeGreaterThan(0)
   for (const impact of await rejected.all()) {
     await expect(impact).toHaveText('0.0个百分点')
