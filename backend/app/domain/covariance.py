@@ -28,9 +28,3 @@ def shrunk_covariance(prices: pd.DataFrame, asset_order: list[str],
     floor = 1e-8
     np.fill_diagonal(sigma, np.maximum(np.diag(sigma), floor))
     return sigma
-
-
-def annualized_vol(prices: pd.DataFrame, asset_order: list[str],
-                   window_days: int) -> dict[str, float]:
-    rets = log_returns(prices[asset_order], window_days)
-    return {a: float(rets[a].std(ddof=1) * np.sqrt(TRADING_DAYS)) for a in asset_order}

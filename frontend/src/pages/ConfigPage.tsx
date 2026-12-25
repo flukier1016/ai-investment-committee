@@ -403,7 +403,7 @@ function AccountCard({ form, set }: { form: AllocationConfig; set: (p: Partial<A
           onChange={(v) => set({ principal: v * 10000 })}
           hint={tf(`即 ${form.principal.toLocaleString('zh-CN')} 元`, `i.e. ${form.principal.toLocaleString('en-US')} yuan`)}
         />
-        <Field label={t('计价币种')}>
+        <Field label={t('计价币种')} hint={t('只随决策存档，不做汇率换算')}>
           <select style={inputStyle} value={form.currency} onChange={(e) => set({ currency: e.target.value })}>
             {currencies.map((c) => (
               <option key={c} value={c}>{c}</option>
@@ -427,7 +427,7 @@ function ExecutionCard({ form, set }: { form: AllocationConfig; set: (p: Partial
             <option value="quarterly">{t('每季度')}</option>
           </select>
         </Field>
-        <PctField label={t('免动带')} value={form.no_trade_band} step={0.1} minPct={0} maxPct={10} onChange={(v) => set({ no_trade_band: v })} hint={t('漂移低于此值不交易')} />
+        <PctField label={t('免动带')} value={form.no_trade_band} step={0.1} minPct={0} maxPct={10} onChange={(v) => set({ no_trade_band: v })} hint={t('日更模拟用；回测按固定周期调仓')} />
         <NumField label={t('单边成本（基点）')} value={form.cost_bps_per_side} step={1} min={0} max={200} onChange={(v) => set({ cost_bps_per_side: v })} />
       </div>
     </div>
@@ -442,7 +442,7 @@ function ModelCard({ form, set }: { form: AllocationConfig; set: (p: Partial<All
         <summary style={{ cursor: 'pointer', fontSize: 12.5, color: 'var(--muted)' }}>{t('高级参数（一般无需调整）')}</summary>
         <div style={{ ...fieldGrid, marginTop: 10 }}>
           <NumField label={t('风险厌恶系数 δ')} value={form.risk_aversion} step={0.1} min={0.5} max={20} onChange={(v) => set({ risk_aversion: v })} />
-          <NumField label={t('先验不确定性 τ')} value={form.tau} step={0.01} min={0.01} max={1} onChange={(v) => set({ tau: v })} />
+          <NumField label={t('先验不确定性 τ')} value={form.tau} step={0.01} min={0.01} max={1} onChange={(v) => set({ tau: v })} hint={t('Ω 随它同比例变化，单独调整不改变权重')} />
           <PctField label={t('单观点最大倾斜')} value={form.max_view_tilt} step={0.5} minPct={1} maxPct={30} onChange={(v) => set({ max_view_tilt: v })} />
           <NumField label={t('协方差窗口（交易日）')} value={form.cov_window_days} step={21} min={120} max={1260} onChange={(v) => set({ cov_window_days: Math.round(v) })} />
           <NumField label={t('协方差收缩系数')} value={form.shrinkage} step={0.05} min={0} max={1} onChange={(v) => set({ shrinkage: v })} />
@@ -458,7 +458,7 @@ function RiskCard({ form, set }: { form: AllocationConfig; set: (p: Partial<Allo
       <h3>{t('风险与约束')}</h3>
       <div style={fieldGrid}>
         <PctField label={t('目标波动率')} value={form.target_vol} minPct={1} maxPct={40} onChange={(v) => set({ target_vol: v })} />
-        <PctField label={t('最大回撤容忍')} value={form.max_drawdown_tolerance} minPct={1} maxPct={80} onChange={(v) => set({ max_drawdown_tolerance: v })} />
+        <PctField label={t('最大回撤容忍')} value={form.max_drawdown_tolerance} minPct={1} maxPct={80} onChange={(v) => set({ max_drawdown_tolerance: v })} hint={t('只随决策存档，不约束权重')} />
         <PctField label={t('单一资产上限')} value={form.single_asset_cap} minPct={1} maxPct={100} onChange={(v) => set({ single_asset_cap: v })} />
         <PctField label={t('中国股票桶上限')} value={form.cn_equity_cap} minPct={1} maxPct={100} onChange={(v) => set({ cn_equity_cap: v })} />
         <PctField label={t('权益大类上限')} value={form.equity_class_cap} minPct={1} maxPct={100} onChange={(v) => set({ equity_class_cap: v })} />

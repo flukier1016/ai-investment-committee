@@ -276,7 +276,7 @@ def build_committee_review(record: DecisionRecord) -> dict:
                     "被完全弃用（λ=0）——一位专家的意见被无视了？",
             "refs": {"view_id": v["view_id"], "signal_ids": v.get("source_signal_ids", [])},
             "response": {
-                "text": "联合贝叶斯融合中该观点被同资产上更强的观点支配，原始 λ 与其自身"
+                "text": "联合贝叶斯融合中该观点被相关资产上更强的观点压过，原始 λ 与其自身"
                         "判断方向相反；方向纪律选择显式置零并留痕，而不是让观点以反向"
                         "出现在归因里误导审计。",
                 "refs": {"view_id": v["view_id"]},

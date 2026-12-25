@@ -14,6 +14,12 @@ const STRATEGY_ZH: Record<string, string> = {
   cash: '现金',
 }
 
+const FREQUENCY_ZH: Record<string, string> = {
+  weekly: '周度调仓 walk-forward',
+  monthly: '月度调仓 walk-forward',
+  quarterly: '季度调仓 walk-forward',
+}
+
 // 净值曲线样式：委员会粗实线，基准虚线，现金点线
 const NAV_SERIES: Array<{ key: string; name: string; color: PaletteColor; width: number; dash?: 'dashed' | 'dotted' }> = [
   { key: 'committee', name: '委员会组合', color: 'bl', width: 2.6 },
@@ -134,8 +140,9 @@ export default function BacktestPage() {
         <div>
           <h2>{t('回测分析')}</h2>
           <p className="page-sub">
-            {data ? `${data.span?.start} ~ ${data.span?.end} · ${t('月度调仓 walk-forward · 每个调仓日只用当时可见数据')}`
-              : t('月度调仓 walk-forward · 每个调仓日只用当时可见数据')}
+            {data && `${data.span?.start} ~ ${data.span?.end} · ${t(FREQUENCY_ZH[data.rebalance_freq])} · `}
+            {t('每个调仓日只用当时可见数据')}
+            {savedConfig() && ` · ${t('使用配置页保存的参数')}`}
           </p>
         </div>
         <button style={btnStyle} onClick={load} disabled={loading}>

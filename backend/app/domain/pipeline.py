@@ -100,20 +100,16 @@ def run_decision(scenario_id: str, asof: str, config: AllocationConfig,
     rp_signal, w_strategic_map, rp_detail = sig_mod.risk_parity_signal(
         slice_, config, sigma=sigma, asset_order=asset_order)
 
-    def _tactical(method: str, gen):
+    def _tactical(method: str, generate):
         try:
-            signal, detail = gen()
+            return generate(slice_, config)
         except DataError as exc:
-            signal, detail = sig_mod.abstain_signal(slice_, method, str(exc)), {}
             degraded_inputs.append({"input": method, "reason": str(exc), "action": "abstain"})
-            return signal, detail
-        if signal.view_type == "abstain":
-            degraded_inputs.append({"input": method, "reason": signal.rationale, "action": "abstain"})
-        return signal, detail
+            return sig_mod.abstain_signal(slice_, method, str(exc)), {}
 
-    ts_signal, ts_detail = _tactical("tsmom", lambda: sig_mod.tsmom_signal(slice_, config))
-    ck_signal, ck_detail = _tactical("clock", lambda: sig_mod.clock_signal(slice_, config))
-    ep_signal, ep_detail = _tactical("erp", lambda: sig_mod.erp_signal(slice_, config))
+    ts_signal, ts_detail = _tactical("tsmom", sig_mod.tsmom_signal)
+    ck_signal, ck_detail = _tactical("clock", sig_mod.clock_signal)
+    ep_signal, ep_detail = _tactical("erp", sig_mod.erp_signal)
     signals: dict[str, TracedSignal] = {
         "risk_parity": rp_signal, "tsmom": ts_signal, "clock": ck_signal, "erp": ep_signal}
 
@@ -133,7 +129,7 @@ def run_decision(scenario_id: str, asof: str, config: AllocationConfig,
     for v, l, lr in zip(views, bl.lambdas, bl.lambdas_raw):
         deriv = v.derivation
         if l == 0.0 and lr != 0.0:
-            deriv += f"；联合融合中被同资产更强观点支配（原始 λ={lr:+.4f}），按方向纪律未采纳"
+            deriv += f"；联合融合后被相关资产上更强的观点压过（原始 λ={lr:+.4f}，与自身判断反向），按方向纪律未采纳"
         elif abs(l) < abs(lr):
             deriv += f"；原始 λ={lr:+.4f} 超出单观点倾斜上限 ±{pct_label(config.max_view_tilt)}，截断为 {l:+.4f}"
         annotated.append(v.model_copy(update={"lam": round(l, 6), "lam_raw": round(lr, 6),
@@ -173,13 +169,13 @@ def run_decision(scenario_id: str, asof: str, config: AllocationConfig,
             entry[largest] = round(entry[largest] + resid, 9)
         attribution[b] = entry
 
-    # 桶级后验收益（桶内按先验权重加权）
+    # 桶级后验收益（桶内按先验权重加权）：只计入实际采纳的观点强度，与目标权重同源
     posterior_b: dict[str, float] = {}
     pi_b: dict[str, float] = {}
     for b in universe.bucket_ids():
         members = [i for i, a in enumerate(asset_order) if universe.bucket_of()[a] == b]
         wsum = sum(w_prior[i] for i in members)
-        posterior_b[b] = round(float(sum(bl.mu_bl[i] * w_prior[i] for i in members) / wsum), 5) \
+        posterior_b[b] = round(float(sum(bl.mu_adopted[i] * w_prior[i] for i in members) / wsum), 5) \
             if wsum > 0 else 0.0
         pi_b[b] = round(float(sum(bl.pi[i] * w_prior[i] for i in members) / wsum), 5) \
             if wsum > 0 else 0.0

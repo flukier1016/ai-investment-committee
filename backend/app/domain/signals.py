@@ -20,7 +20,7 @@ from ..schemas.decision import TracedSignal
 from . import risk_parity, universe
 from .covariance import TRADING_DAYS, log_returns
 from .guardrails import pct_label
-from .market_data import MarketSlice
+from .market_data import DataError, MarketSlice
 from .versioning import code_version
 
 AGENT_VERSION = "v1.0.0"
@@ -141,20 +141,10 @@ def tsmom_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedS
 
 
 def clock_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedSignal, dict]:
-    """PMI（增长轴）× CPI（通胀轴）→ 四象限概率。数据不足时整体弃权。"""
+    """PMI（增长轴）× CPI（通胀轴）→ 四象限概率。数据不足时抛 DataError，由管线记为降级弃权。"""
     macro = slice_.macro
     if len(macro) < 6:
-        signal = TracedSignal(
-            signal_id=_sig_id(slice_, "clock"), method="clock",
-            method_name=METHOD_NAMES["clock"], layer="tactical", view_type="abstain",
-            asof=slice_.asof.isoformat(), values={}, confidence=0.0,
-            rationale="可见宏观数据不足 6 个月，按容错纪律整体弃权。",
-            abstain=list(universe.bucket_ids()),
-            agent_id="clock_expert", agent_version=AGENT_VERSION,
-            code_version=code_version(), params={}, inputs=[], derivation="insufficient macro data",
-            source_refs=[],
-        )
-        return signal, {}
+        raise DataError(f"可见宏观数据仅 {len(macro)} 个月（<6）")
     pmi = macro["pmi_cn"].to_numpy()
     cpi = macro["cpi_yoy_cn"].to_numpy()
     growth_axis = float((pmi[-1] - 50.0) / 2.0 + (pmi[-1] - pmi[-4]) / 1.5)
@@ -197,12 +187,14 @@ def clock_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedS
 
 
 def erp_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedSignal, dict]:
-    """沪深300 E/P − 10Y 国债收益率的滚动分位（最多 756 日）→ 仅中国股债相对观点。"""
+    """沪深300 E/P − 10Y 国债收益率的滚动分位（最多 756 日）→ 仅中国股债相对观点。
+
+    分位落在中性区间时弃权，这是方法的正常结论，不是输入降级。
+    """
     erp = slice_.erp
     window = 756
     if len(erp) < 60:
-        signal = abstain_signal(slice_, "erp", f"ERP 输入仅 {len(erp)} 个交易日（<60）")
-        return signal, {"degraded": True}
+        raise DataError(f"ERP 输入仅 {len(erp)} 个交易日（<60）")
     gap = (erp["csi300_ep"] - erp["cgb10y_yield"]).iloc[-window:]
     current = float(gap.iloc[-1])
     pct = float((gap <= current).mean())

@@ -210,7 +210,7 @@ export const dictCore: Record<string, string> = {
   '绝对观点腿': 'Absolute leg', '多头腿': 'Long leg', '空头腿': 'Short leg',
   '…另': '… ', '项，完整暴露见观点矩阵': ' more; see View Matrix for full exposure',
   '置信度越低 → Ω 越大 → 该议案在合议中的话语权越小': 'Lower confidence → larger Ω → less say in the fusion',
-  '联合融合中被同资产更强议案支配，按方向纪律未采纳': 'Dominated by a stronger same-asset proposal in joint fusion; rejected by direction discipline',
+  '联合融合中被相关资产上更强的议案压过，按方向纪律未采纳': 'Outweighed in joint fusion by stronger proposals on related assets; rejected by direction discipline',
   '超出单观点推力上限': 'Exceeds per-view push cap ', '已按 Idzorek 纪律截断': '; capped per Idzorek discipline',
   'He-Litterman 原始': 'raw He-Litterman',
   '推力刻度': 'Push scale',

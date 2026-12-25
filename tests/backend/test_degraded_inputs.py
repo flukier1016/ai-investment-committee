@@ -46,6 +46,21 @@ def test_missing_erp_inputs_degrades_to_abstain(monkeypatch, config):
     assert record.checks["attribution_closure"] is True
 
 
+def test_neutral_valuation_is_an_opinion_not_a_missing_input(config):
+    """股债利差在中性区间时弃权是正常结论：记成“输入降级”会让人以为数据缺了。"""
+    seen = {"neutral": 0, "active": 0}
+    for asof in ("2022-10-14", "2023-06-30", "2024-01-31", "2024-08-30", "2025-02-28", "2026-07-09"):
+        record = run_decision("neutral", asof, config)
+        erp = next(s for s in record.signals_by_id.values() if s.method == "erp")
+        assert erp.inputs and "percentile" in erp.values
+        neutral = 0.30 < erp.values["percentile"] < 0.70
+        if erp.values["percentile"] not in (0.30, 0.70):  # 落库分位只有两位小数，边界不判
+            assert (erp.view_type == "abstain") is neutral
+            seen["neutral" if neutral else "active"] += 1
+        assert record.degraded_inputs == []
+    assert min(seen.values()) >= 1, f"样本要同时覆盖中性和发言两种情况：{seen}"
+
+
 def test_all_tactical_missing_falls_back_to_prior(monkeypatch, config):
     """三个战术信号全部缺席 → 目标权重 = 约束式 Risk Parity 底仓（无观点）。"""
     empty_macro = pd.DataFrame(columns=["month", "pmi_cn", "cpi_yoy_cn",

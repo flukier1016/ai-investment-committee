@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-ENGINE_VERSION = "v1.4.0"  # 引擎数值口径变化时递增；进入回测、日更等派生结果的缓存键
+ENGINE_VERSION = "v1.5.0"  # 引擎数值口径变化时递增；进入回测、日更等派生结果的缓存键
 
 
 @lru_cache(maxsize=1)

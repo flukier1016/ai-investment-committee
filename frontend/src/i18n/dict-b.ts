@@ -40,8 +40,11 @@ export const dictB: Record<string, string> = {
   '60/40 基准': '60/40 Benchmark',
   '60·40 基准': '60/40 Benchmark',
   '等权基准': 'Equal Weight',
-  '月度调仓 walk-forward · 每个调仓日只用当时可见数据':
-    'Monthly walk-forward rebalancing · each rebalance date uses only data visible at the time',
+  '每个调仓日只用当时可见数据': 'each rebalance date uses only data visible at the time',
+  '周度调仓 walk-forward': 'Weekly walk-forward rebalancing',
+  '月度调仓 walk-forward': 'Monthly walk-forward rebalancing',
+  '季度调仓 walk-forward': 'Quarterly walk-forward rebalancing',
+  '使用配置页保存的参数': 'using the parameters saved on the Configuration page',
   '回测运行中…': 'Backtest running…',
   '重新回测': 'Re-run Backtest',
   '正在逐个调仓日重放决策链，只使用各时点可见数据…':
@@ -87,7 +90,7 @@ export const dictB: Record<string, string> = {
   '本周市场速览': "This Week's Market Moves",
   '周涨跌 · 红涨绿跌 · 相对': 'Weekly change · red up, green down · vs',
   '战略底仓（Risk Parity）': 'Strategic Base (Risk Parity)',
-  '7 桶战略权重 · 桶间等风险贡献': '7-bucket strategic weights · equal risk contribution across buckets',
+  '7 桶战略权重 · 四大类等风险贡献后投影到约束内': '7-bucket strategic weights · equal risk contribution across four classes, then projected onto the limits',
   '战术偏离（Black-Litterman Model 融合）': 'Tactical Tilts (Black-Litterman Model Fusion)',
   '本周无战术偏离': 'No tactical tilts this week',
   '相对战略底仓的偏离 · 红正绿负': 'Tilts vs strategic base · red positive, green negative',

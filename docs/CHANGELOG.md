@@ -18,6 +18,18 @@
 
 ## 未发布
 
+- **后验收益与目标权重同源**：溯源页的“后验收益”原先把被截断和被弃用的观点按原始强度算
+  进去，与权重对不上：默认情景中国债券写成 −70bp，实际采纳的观点对应 +7bp。现在只计入
+  实际采纳的强度，由它反推出来的组合就是投影前的目标。
+  验收：`tests/backend/test_property_black_litterman.py::test_reported_posterior_only_counts_the_views_that_moved_the_weights`。
+
+- **说明文字与计算一致**：股债利差处在中性区间时弃权是正常结论，不再记成“输入降级”；被
+  弃用的观点写明是被相关资产上更强的观点压过，而不是“同资产”；日更窗口内没有调仓时写
+  没有，不再把建仓日当成最近一次调仓。回测页按实际频率写周度、月度或季度，配置页注明
+  计价币种、回撤容忍和免动带各自只用在哪里，单独调 τ 不改变权重。
+  验收：`tests/backend/test_degraded_inputs.py::test_neutral_valuation_is_an_opinion_not_a_missing_input`、
+  `tests/backend/test_property_constraints.py::test_no_trade_band_decides_every_rebalance`。
+
 - **年化按日历时间计算**：演示数据每年约 261 行，回测却按 252 行一年折算，完整自然年的收益
   也被缩小：等权组合 2023 年实际下跌 11.42%，页面写 11.09%。现在收益、分折和年化换手都
   按日历天数折算，完整年份显示的就是当年收益；波动仍按 252 日年化，与事前波动同一口径。

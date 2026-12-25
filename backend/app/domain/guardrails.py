@@ -122,6 +122,8 @@ def round_within_constraints(weights: np.ndarray, asset_order: list[str],
     交给仍有余量的最大权重资产（通常是现金）；没有合法去处时响亮失败，不硬塞。
     """
     exact = np.asarray(weights, dtype=float) * WEIGHT_UNITS
+    if not np.isfinite(exact).all():
+        raise ValueError("权重含有非有限值，不能落库")
     # +1e-3 个单位只吸收浮点表示误差（0.1×1e6 可能是 99999.999…），远小于 1 个单位
     caps = np.floor(asset_caps(asset_order, config) * WEIGHT_UNITS + 1e-3).astype(int)
     floors = np.zeros_like(caps)

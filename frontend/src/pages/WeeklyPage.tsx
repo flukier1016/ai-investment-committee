@@ -227,7 +227,7 @@ export default function WeeklyPage() {
                   </div>
                 )
               })}
-              <div className="kpi-label" style={{ marginTop: 8 }}>{t('7 桶战略权重 · 桶间等风险贡献')}</div>
+              <div className="kpi-label" style={{ marginTop: 8 }}>{t('7 桶战略权重 · 四大类等风险贡献后投影到约束内')}</div>
             </div>
 
             {/* e. 战术偏离 */}

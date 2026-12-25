@@ -75,6 +75,9 @@ def test_matches_information_form_and_reverse_optimization(seed):
     expected = np.linalg.solve(prior_info + view_info @ pick,
                                prior_info @ (DELTA * sigma @ w) + view_info @ q)
     np.testing.assert_allclose(result.mu_bl, expected, rtol=1e-7, atol=1e-12)
+    # 没有观点被截断或弃用时，“实际采纳”的后验就是教科书后验
+    if result.lambdas == result.lambdas_raw:
+        np.testing.assert_allclose(result.mu_adopted, expected, rtol=1e-7, atol=1e-12)
     # He-Litterman：(δΣ)⁻¹μ = w + Σ λ_raw·P，后验收益反推的组合就是先验加各观点
     np.testing.assert_allclose(np.linalg.solve(DELTA * sigma, result.mu_bl),
                                w + np.array(result.lambdas_raw) @ pick, atol=1e-8)
@@ -111,3 +114,16 @@ def test_direction_discipline_cap_and_budget_neutral_contributions(seed):
         assert contribution.sum() == pytest.approx(0.0, abs=1e-12)
     np.testing.assert_allclose(w + np.sum(result.view_contribs, axis=0), result.w_uncon, atol=1e-12)
     assert result.w_uncon.sum() == pytest.approx(1.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("cap", [0.005, 0.03])
+def test_reported_posterior_only_counts_the_views_that_moved_the_weights(cap):
+    """页面写“后验收益 → 目标权重”：反推出来的组合必须是先验加上实际采纳的观点。"""
+    truncated = 0
+    for seed in range(20):
+        order, sigma, w, views, pick, *_ = _random_case(seed, k=4)
+        result = run_bl(w, sigma, views, order, DELTA, TAU, max_view_tilt=cap)
+        np.testing.assert_allclose(np.linalg.solve(DELTA * sigma, result.mu_adopted),
+                                   w + np.array(result.lambdas) @ pick, atol=1e-8)
+        truncated += result.lambdas != result.lambdas_raw
+    assert truncated >= 15, "对照：样本里确实有被截断或弃用的观点"

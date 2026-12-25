@@ -1212,7 +1212,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                     }}></span>
                   </span>
                   <code>λ = {fmtPp(view.lambda)}{view.lambda !== view.lambda_raw ? tf(`（He-Litterman 原始 λ = ${fmtPp(view.lambda_raw)}）`, ` (raw He-Litterman λ = ${fmtPp(view.lambda_raw)})`) : ''}</code>
-                  {rejected && <span className="small">{t('联合融合中被同资产更强议案支配，按方向纪律未采纳')}</span>}
+                  {rejected && <span className="small">{t('联合融合中被相关资产上更强的议案压过，按方向纪律未采纳')}</span>}
                   {capped && <span className="small">{t('超出单观点推力上限')} ±{fmtPct(maxTilt, 0)}{t('已按 Idzorek 纪律截断')}</span>}
                 </span>
               </div>
