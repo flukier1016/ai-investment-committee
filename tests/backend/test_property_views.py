@@ -20,12 +20,12 @@ from app.domain.guardrails import apply_guardrails
 from app.domain.market_data import MarketSlice, load_slice
 from app.domain.pipeline import run_decision
 from app.domain.signals import TSMOM_SCORE_CAP, clock_signal, erp_signal, tsmom_signal
-from app.domain.views import CLOCK_Q_SCALE, CONFIDENCE_BOUNDS, ERP_Q_SCALE, Q_CAP, TSMOM_Q_SCALE
+from app.domain.views import CLOCK_Q_SCALE, CONFIDENCE_BOUNDS, ERP_Q_SCALE, Q_CAP, TSMOM_Q_SCALE, build_views
 from app.schemas.config import AllocationConfig
 from app.schemas.decision import View
 
 SCENARIOS = {"recovery_2026": "2026-07-09", "overheat_2025": "2025-06-30",
-             "stagflation_2022": "2022-10-14", "recession_2024": "2024-02-29"}
+             "stagflation_2022": "2022-10-14", "recession_2023": "2023-06-30"}
 
 
 @pytest.fixture(scope="module", params=SCENARIOS)
@@ -144,6 +144,29 @@ def test_view_sizes_use_the_documented_scales(replay):
     assert spoken == set(favoured[clock["regime"]]), "时钟只对这个象限受益和承压的类别发言"
 
 
+def test_the_erp_view_is_long_the_cheaper_side(replay):
+    record, *_ = replay
+    [signal] = [s for s in record.signals_by_id.values() if s.method == "erp"]
+    views = [v for v in record.bl_inputs["views"] if v["view_id"].startswith("view_erp_")]
+    favoured = signal.values["cn_equity_vs_cn_bond"]  # +1：股票便宜；-1：债券便宜
+    assert len(views) == (favoured != 0)
+    for view in views:
+        legs = universe.aggregate_to_buckets({a: view["P"].get(a, 0.0) for a in universe.asset_ids()})
+        assert (legs["cn_equity"], legs["cn_bond"]) == pytest.approx((favoured, -favoured), abs=2e-4)
+        assert view["tilt"] > 0, "方向只由两条腿表达"
+
+
+@pytest.mark.parametrize("probability,used", [(0.999, 0.95), (0.60, 0.60), (0.01, 0.05)])
+def test_confidence_never_reaches_certainty(probability, used, replay, config):
+    """置信度 100% 会让 Ω 变成零、观点变成硬约束；0% 会除以零。"""
+    record, order, sigma = replay
+    [clock] = [s for s in record.signals_by_id.values() if s.method == "clock"]
+    clock = clock.model_copy(update={"values": clock.values | {"probability": probability}})
+    views = build_views({"clock": clock}, {}, {}, {}, {"intra_bucket_inverse_vol": {}}, sigma, order, config)
+    assert views and all(view.confidence == used for view in views)
+    assert all(("限制在 [5%, 95%] 内" in view.confidence_derivation) is (used != probability) for view in views)
+
+
 def test_clock_and_erp_views_hold_the_prior_mix_inside_each_bucket(replay):
     record, *_ = replay
     prior = record.prior.w_strategic
@@ -200,7 +223,7 @@ def test_posterior_and_volatility_are_rebuilt_from_the_stored_figures(replay):
     assert record.checks["portfolio_vol"] == pytest.approx(math.sqrt(target @ sigma @ target), abs=1.5e-5)
 
 
-@pytest.mark.parametrize("tau", [1e-5, 0.01, 0.5])
+@pytest.mark.parametrize("tau", [1e-7, 0.01, 0.5])
 def test_tau_cancels_out_of_the_weights(tau, record):
     """Ω 与 τ 同比例，τ 在 λ 里约掉：调它不该改变任何权重，再小也一样。"""
     changed = run_decision(record.scenario_id, record.asof, AllocationConfig(tau=tau))
@@ -320,6 +343,23 @@ def test_clock_probabilities_are_a_distribution_and_rise_with_growth(config):
     assert growth == sorted(growth) and growth[0] < 0.5 < growth[-1]
     for pmi in (48.0, 51.0):
         assert sum(probabilities(pmi).values()) == pytest.approx(1.0, abs=2e-4)
+
+
+@pytest.mark.parametrize("pmi,cpi,regime,tilts", [
+    (52.0, 0.5, "复苏", {"cn_equity": 1, "commodity": 1, "cn_bond": -1}),
+    (52.0, 4.5, "过热", {"commodity": 1, "cn_bond": -1, "foreign_bond": -1}),
+    (48.0, 4.5, "滞胀", {"commodity": 1, "cn_equity": -1, "cn_bond": -1}),
+    (48.0, 0.5, "衰退", {"cn_bond": 1, "foreign_bond": 1, "cn_equity": -1, "commodity": -1}),
+])
+def test_each_quadrant_tilts_the_documented_way(pmi, cpi, regime, tilts, config):
+    """四个象限各造一份宏观数据，不靠演示数据碰巧覆盖到哪一个。"""
+    macro = pd.DataFrame({"month": [f"2026-0{m}" for m in range(1, 7)],
+                          "publish_date": pd.date_range("2026-01-31", periods=6, freq="ME"),
+                          "pmi_cn": [50.0] * 5 + [pmi], "cpi_yoy_cn": [2.5] * 5 + [cpi]})
+    signal, _ = clock_signal(_slice(_prices(0.0), macro=macro), config)
+    assert signal.values["regime"] == regime
+    assert {b: signal.values.get(b, 0) for b in tilts} == tilts
+    assert not [b for b in universe.bucket_ids() if b not in tilts and signal.values.get(b)]
 
 
 @pytest.mark.parametrize("last,direction,percentile", [
