@@ -98,6 +98,18 @@ test.describe('决策溯源旗舰页', () => {
     await expect(page.locator('.signal-card.selected')).toHaveCount(1)
   })
 
+  test('观点和归因的抽屉都带来源信号的版本、参数和输入摘要', async ({ page }) => {
+    const triggers = [page.locator('.view-card').first(), page.locator('details.attrib-drill[open] button.part').first()]
+    for (const trigger of triggers) {
+      await trigger.click()
+      for (const field of ['专家版本', '代码版本', '信号强度', '"params"', '"content_hash"', '"derivation"']) {
+        await expect(page.locator('.drawer-body')).toContainText(field)
+      }
+      await page.keyboard.press('Escape')
+      await expect(page.locator('.drawer')).not.toHaveClass(/open/)
+    }
+  })
+
   test('技术工作台：P 矩阵 27 列 + 行跳计算', async ({ page }) => {
     await page.getByText('打开技术工作台').click()
     await expect(page.locator('.modal')).toHaveClass(/open/)
@@ -140,6 +152,50 @@ test.describe('情景与配置联动', () => {
     // 清理本地配置，避免影响其他用例
     await page.evaluate(() => localStorage.clear())
   })
+})
+
+test('观点的净影响和归因去向都加得起来', async ({ page }) => {
+  // 绝对观点所需的资金由全部资产分摊：只数直接点到的资产，每一类的净影响和每条观点的去向都对不上账
+  const run = await page.request.post('/api/decisions/run', { data: { scenario_id: 'stagflation_2022' } })
+  const { attribution, display_buckets: buckets } = await run.json() as {
+    attribution: Record<string, Record<string, number>>; display_buckets: { id: string }[]
+  }
+  const points = (text?: string | null) => Number(/([+-]\d+\.\d)个百分点/.exec(text ?? '')?.[1] ?? 0)
+
+  await page.addInitScript(() => localStorage.setItem('ai_committee_scenario_v1', 'stagflation_2022'))
+  await page.goto('/trace')
+  await expect(page.locator('.view-bucket-group')).toHaveCount(buckets.length, { timeout: 45_000 })
+  const groups = await page.locator('.view-bucket-group').evaluateAll((nodes) => nodes.map((node) => ({
+    net: node.querySelector('.view-bucket-meta')!.textContent,
+    parts: [...node.querySelectorAll('.view-card .view-impact, .view-funding')].map((part) => part.textContent),
+  })))
+  buckets.forEach(({ id }, i) => {
+    const views = Object.entries(attribution[id]).filter(([key]) => key.startsWith('view_'))
+    const net = views.reduce((sum, [, value]) => sum + value, 0) * 100
+    expect(Math.abs(points(groups[i].net) - net), id).toBeLessThan(0.051)
+    const listed = groups[i].parts.reduce((sum, text) => sum + points(text), 0)
+    expect(Math.abs(listed - net), id).toBeLessThan(0.05 * (groups[i].parts.length + 1))  // 每项四舍五入到 0.1
+  })
+
+  await page.getByText('打开技术工作台').click()
+  await page.getByRole('tab', { name: '计算过程与溯源' }).click()
+  const flows = await page.locator('.trace-view-card').evaluateAll((cards) => cards.map((card) => {
+    const line = [...card.querySelectorAll('.trace-line')].find((node) => node.querySelector('b')?.textContent === '归因去向')!
+    return [...line.querySelectorAll('.q-chip')].map((chip) => chip.textContent)
+  }))
+  expect(flows.length).toBeGreaterThan(5)
+  for (const chips of flows) {
+    expect(Math.abs(chips.reduce((sum, text) => sum + points(text), 0)), chips.join(' ')).toBeLessThan(0.05 * (chips.length + 1))
+  }
+
+  // 没采纳的观点推力为零：不带正负号，也不用代表加减仓的红绿色
+  const neutral = await page.locator('.trace-line > b').first().evaluate((node) => getComputedStyle(node).color)
+  const rejected = page.locator('.trace-view-card', { has: page.locator('.calc-badge.reject') }).locator('.view-impact')
+  expect(await rejected.count()).toBeGreaterThan(0)
+  for (const impact of await rejected.all()) {
+    await expect(impact).toHaveText('0.0个百分点')
+    await expect(impact).toHaveCSS('color', neutral)
+  }
 })
 
 test('移动端视口无横向溢出', async ({ page }) => {

@@ -1,6 +1,6 @@
 import type { AllocationConfig } from './types'
 
-/** 每个数字的可填范围。上限与后端 AllocationConfig 相同，e2e 拿 /openapi.json 逐个核对；
+/** 每个数字的可填范围。上限与后端 AllocationConfig 相同，tests/backend/test_api.py 逐个核对；
  *  后端只要求大于 0 的字段，这里取一个用得上的最小值。 */
 export const LIMITS = {
   principal: [10_000, 1e13],

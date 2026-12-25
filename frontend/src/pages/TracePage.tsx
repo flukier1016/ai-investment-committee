@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { savedConfig } from '../config'
-import { BUCKET_META, CLASS_META, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtPp } from '../meta'
+import { BUCKET_META, CLASS_META, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtPp, signColor } from '../meta'
 import { useScenario } from '../scenario'
 import { t, tf, usePrefs } from '../prefs'
 import { ScenarioPicker } from '../components/Layout'
@@ -153,7 +153,7 @@ export default function TracePage() {
     const signal = bundle.signals_by_id[signalId]
     if (!signal) return
     setSelection({ signalIds: [signalId], viewId: '' })
-    setDrawer({ kind: t('信号'), title: METHOD_INFO[signal.method].name, body: <SignalDetails signal={signal} /> })
+    setDrawer({ kind: t('信号'), title: METHOD_INFO[signal.method].name, body: <SignalDetails signal={signal} bucketById={bucketById} /> })
   }
   const openView = (viewId: string) => {
     const view = viewById(viewId)
@@ -162,7 +162,7 @@ export default function TracePage() {
     setDrawer({
       kind: tf('Black-Litterman Model 观点', 'Black-Litterman Model view'),
       title: `${METHOD_INFO[viewMethodId(view)].name} · ${t(view.label)}`,
-      body: <ViewDetails view={view} bundle={bundle} methodId={viewMethodId(view)} assetById={assetById}
+      body: <ViewDetails view={view} bundle={bundle} methodId={viewMethodId(view)} assetById={assetById} bucketById={bucketById}
         onOpenTrace={() => { setModalTab('trace'); setFocusViewId(viewId); setModalOpen(true) }} />,
     })
   }
@@ -184,6 +184,7 @@ export default function TracePage() {
           <Kv k={t('闭合')} v={`${fmtPct(Object.values(bundle.attribution[bucketId]).reduce((s, x) => s + x, 0))}${tf(' 由先验 + 观点贡献 + 风控段闭合', ' = prior + view contributions + guardrail')}`} />
           <Kv k={t('来源信号')} v={view.source_signal_ids.join(', ')} />
           <div className="codebox" lang="zh-CN">{JSON.stringify({ attribution_for_bucket: bundle.attribution[bucketId], view }, null, 2)}</div>
+          <SourceSignals view={view} bundle={bundle} bucketById={bucketById} />
         </>
       ),
     })
@@ -468,7 +469,9 @@ export default function TracePage() {
                   const bucketViews = bundle.bl_inputs.views
                     .filter((v) => viewBucketIds(v).includes(bucket.id))
                     .sort((a, b2) => Math.abs(contribution(bucket.id, b2.view_id)) - Math.abs(contribution(bucket.id, a.view_id)))
-                  const netImpact = bucketViews.reduce((s, v) => s + contribution(bucket.id, v.view_id), 0)
+                  // 净影响算上全部观点：别的观点按底仓比例筹资，也会挪动这一类
+                  const netImpact = bundle.bl_inputs.views.reduce((s, v) => s + contribution(bucket.id, v.view_id), 0)
+                  const funding = netImpact - bucketViews.reduce((s, v) => s + contribution(bucket.id, v.view_id), 0)
                   return (
                     <details key={`${bucket.id}-${bucketsExpanded}-${index === 0}`} className="view-bucket-group" style={{ ['--asset-color' as string]: bucket.color }}
                       open={bucketsExpanded || index === 0}>
@@ -492,18 +495,19 @@ export default function TracePage() {
                                   <div className="view-title">{t(view.label)}</div>
                                   <div className="card-subline">{t('作用于')}{t(bucket.label)}{tf(' · 血缘已记录', ' · lineage recorded')}</div>
                                 </div>
-                                <div className="view-impact" style={{ color: impact >= 0 ? 'var(--red)' : 'var(--green)' }}>{fmtPp(impact)}</div>
+                                <div className="view-impact" style={{ color: signColor(impact) }}>{fmtPp(impact)}</div>
                               </div>
                               <div className="view-assets"><CompactP view={view} assetById={assetById} bucketId={bucket.id} limit={4} /></div>
                               <div className="metric-row">
                                 <div className="metric"><span className="k">{t('观点收益')}</span><span className="v">{fmtBp(view.Q)}</span></div>
                                 <div className="metric"><span className="k">{t('置信度')}</span><span className="v">{fmtPct(view.confidence)}</span></div>
-                                <div className="metric"><span className="k">{t('对本类权重')}</span><span className="v" style={{ color: impact >= 0 ? 'var(--red)' : 'var(--green)' }}>{fmtPp(impact)}</span></div>
+                                <div className="metric"><span className="k">{t('对本类权重')}</span><span className="v" style={{ color: signColor(impact) }}>{fmtPp(impact)}</span></div>
                               </div>
                             </article>
                           )
                         })}
                         {bucketViews.length === 0 && <div className="small" style={{ padding: '8px 2px' }}>{t('本资产类别本批次无战术观点。')}</div>}
+                        {Math.abs(funding) >= 0.0005 && <div className="small view-funding">{t('其他观点按底仓比例筹资，合计')} <b>{fmtPp(funding)}</b></div>}
                       </div>
                     </details>
                   )
@@ -531,7 +535,7 @@ export default function TracePage() {
                         <td style={{ color: b.color }}><b>{t(b.label)}</b></td>
                         <td className="num">{fmtBp(pi)}</td>
                         <td className="num">{fmtBp(er)}</td>
-                        <td className="num" style={{ color: er - pi >= 0 ? 'var(--red)' : 'var(--green)' }}>{er - pi >= 0 ? '+' : ''}{fmtBp(er - pi)}</td>
+                        <td className="num" style={{ color: signColor(er - pi, 2) }}>{er - pi >= 0.00005 ? '+' : ''}{fmtBp(er - pi)}</td>
                       </tr>
                     )
                   })}
@@ -588,7 +592,7 @@ export default function TracePage() {
                           <span className="asset-name">{t(a.name)}</span>
                           <span className="num">{fmtPct(a.prior)}</span>
                           <span className="num"><b>{fmtPct(a.target)}</b></span>
-                          <span className="num" style={{ color: a.target - a.prior >= 0 ? 'var(--red)' : 'var(--green)' }}>{fmtPp(a.target - a.prior)}</span>
+                          <span className="num" style={{ color: signColor(a.target - a.prior) }}>{fmtPp(a.target - a.prior)}</span>
                         </div>
                       ))}
                       {(() => {
@@ -627,7 +631,7 @@ export default function TracePage() {
                   <summary>
                     <span style={{ color: b.color }}>{t(b.label)}</span>
                     <span className="weight-meta">{t('目标')} {fmtPct(total)}</span>
-                    <span className="attrib-delta" style={{ color: delta >= 0 ? 'var(--red)' : 'var(--green)' }}>{fmtPp(delta)}</span>
+                    <span className="attrib-delta" style={{ color: signColor(delta) }}>{fmtPp(delta)}</span>
                   </summary>
                   <div className="attrib-parts">
                     {Object.entries(parts).map(([key, value]) => {
@@ -638,7 +642,7 @@ export default function TracePage() {
                       const view = viewById(key)
                       const methodId = view ? viewMethodId(view) : 'black_litterman'
                       return (
-                        <button key={key} className={`part ${value >= 0 ? 'positive' : 'negative'} ${selection.viewId === key ? 'selected' : ''}`}
+                        <button key={key} className={`part ${Math.abs(value) < 0.0005 ? '' : value > 0 ? 'positive' : 'negative'} ${selection.viewId === key ? 'selected' : ''}`}
                           style={{ ['--method-color' as string]: METHOD_INFO[methodId].color }}
                           onClick={() => openAttribution(b.id, key)}>
                           <span className="part-method">{METHOD_INFO[methodId].name}</span> · {view ? t(view.label) : key} {fmtPp(value)}
@@ -707,7 +711,7 @@ export default function TracePage() {
                     <td style={{ color: bucketById[a.bucket].color }}>{t(bucketById[a.bucket].label)}</td>
                     <td className="num">{fmtPct(a.prior)}</td>
                     <td className="num">{fmtPct(a.target)}</td>
-                    <td className="num" style={{ color: a.target - a.prior >= 0 ? 'var(--red)' : 'var(--green)' }}>{fmtPp(a.target - a.prior)}</td>
+                    <td className="num" style={{ color: signColor(a.target - a.prior) }}>{fmtPp(a.target - a.prior)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -769,7 +773,8 @@ export default function TracePage() {
               <button className="icon-btn" title={t('关闭')} aria-label={t('关闭')} onClick={() => setModalOpen(false)}>×</button>
             </div>
           </div>
-          <div className="modal-body">
+          {/* 换标签就换一个滚动容器，从头看起；从某一行跳过来时由 TraceDetails 定位 */}
+          <div className="modal-body" key={modalTab}>
             {modalOpen && modalTab === 'matrix' && (
               <WideMatrix bundle={bundle} assetOrder={assetOrder} assetById={assetById} bucketById={bucketById}
                 viewMethodId={viewMethodId}
@@ -963,7 +968,21 @@ function SignalCard({ signal, bucketById, selected, onOpen }: {
   )
 }
 
-function SignalDetails({ signal }: { signal: TracedSignal }) {
+function SourceSignals({ view, bundle, bucketById }: {
+  view: BLView; bundle: DecisionTraceBundle; bucketById: Record<string, { label: string }>
+}) {
+  return (
+    <>
+      <div className="group-title">{t('源信号')}</div>
+      {view.source_signal_ids.map((id) => bundle.signals_by_id[id]).filter(Boolean)
+        .map((s) => <SignalDetails key={s.signal_id} signal={s} bucketById={bucketById} />)}
+    </>
+  )
+}
+
+function SignalDetails({ signal, bucketById }: { signal: TracedSignal; bucketById: Record<string, { label: string }> }) {
+  const strengths = signal.view_type === 'abstain' ? []
+    : Object.entries(signal.strength).filter(([key]) => !(signal.abstain ?? []).includes(key))
   return (
     <>
       <MethodBadge methodId={signal.method} />
@@ -972,6 +991,9 @@ function SignalDetails({ signal }: { signal: TracedSignal }) {
       <Kv k={t('层级')} v={t(LAYER_LABELS[signal.layer] ?? signal.layer)} />
       <Kv k={t('观点类型')} v={t(VIEW_TYPE_LABELS[signal.view_type] ?? signal.view_type)} />
       <Kv k={t('置信度')} v={signal.layer === 'strategic' ? t('先验，不设置信度') : fmtPct(signal.confidence)} />
+      {strengths.length > 0 && <Kv k={t('信号强度')} v={strengths.map(([key, value]) =>
+        `${t(SIGNAL_VALUE_LABELS[key] ?? bucketById[key]?.label ?? key)} ${fmtPct(value, 0)}`).join(' / ')} />}
+      <Kv k={t('依据')} v={signal.rationale} engine />
       <Kv k={t('专家版本')} v={`${signal.agent_id} / ${signal.agent_version}`} />
       <Kv k={t('代码版本')} v={signal.code_version} />
       <Kv k={t('来源引用')} v={signal.source_refs.join(', ')} />
@@ -983,14 +1005,14 @@ function SignalDetails({ signal }: { signal: TracedSignal }) {
   )
 }
 
-function ViewDetails({ view, bundle, methodId, assetById, onOpenTrace }: {
+function ViewDetails({ view, bundle, methodId, assetById, bucketById, onOpenTrace }: {
   view: BLView
   bundle: DecisionTraceBundle
   methodId: string
   assetById: Record<string, { name: string }>
+  bucketById: Record<string, { label: string }>
   onOpenTrace: () => void
 }) {
-  const signals = view.source_signal_ids.map((id) => bundle.signals_by_id[id]).filter(Boolean)
   return (
     <>
       <MethodBadge methodId={methodId} />
@@ -1008,8 +1030,7 @@ function ViewDetails({ view, bundle, methodId, assetById, onOpenTrace }: {
       <Kv k={t('推导')} v={view.derivation} engine />
       <button className="text-btn" type="button" onClick={onOpenTrace}>{t('在技术工作台查看完整计算')}</button>
       <div className="codebox">{JSON.stringify({ P: view.P }, null, 2)}</div>
-      <div className="group-title">{t('源信号')}</div>
-      {signals.map((s) => <div key={s.signal_id} className="codebox" lang="zh-CN">{s.signal_id}{'\n'}{s.rationale}</div>)}
+      <SourceSignals view={view} bundle={bundle} bucketById={bucketById} />
     </>
   )
 }
@@ -1025,7 +1046,7 @@ function WideMatrix({ bundle, assetOrder, assetById, bucketById, viewMethodId, o
   return (
     <>
       <div className="matrix-intro">
-        <span><b>{t('P 矩阵：')}</b>{t('正数表示多头暴露，负数表示空头暴露；绝对观点单腿归一，相对观点的多空两腿分别归一。')}</span>
+        <span><b>{t('P 矩阵：')}</b>{t('绝对观点的 P 恒为正、合计 1，看多看空由 λ 的正负决定；相对观点看好的一侧为正、另一侧为负，两腿各自归一。')}</span>
         <span>{t('行 = ')}{bundle.bl_inputs.views.length}{t('条观点 · 列 = ')}{bundle.assets.length}{tf(' 项明细资产', ' assets')}</span>
       </div>
       <table className="wide-matrix">
@@ -1121,7 +1142,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
     {
       no: tf('贰', '2'), stage: t('集议'), color: 'var(--method-cta)',
       title: t('三专家装配观点议案'),
-      body: t('P 定义资产暴露，Q 锚定先验隐含收益再加信号倾斜，置信度经校准映射为不确定性 Ω。'),
+      body: t('P 定义资产暴露，Q 锚定先验隐含收益再加信号倾斜，置信度按固定公式映射为不确定性 Ω。'),
       formula: tf('Q = P·π + 倾斜 · Ω = ((1−c)/c)·σ²_view', 'Q = P·π + tilt · Ω = ((1−c)/c)·σ²_view'),
       live: <>{t('议案')}<b>{views.length}</b>{tf(' 条', '')} · {t('置信度')} <b>{fmtPct(Math.min(...confValues), 0)}</b> ~ <b>{fmtPct(Math.max(...confValues), 0)}</b></>,
     },
@@ -1135,15 +1156,15 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
     {
       no: tf('肆', '4'), stage: t('守界'), color: 'var(--rose)',
       title: t('推力合成与风控投影'),
-      body: t('按每条观点的权重推力 λ 合成目标，再投影进禁止做空、单资产上限、波动预算与闭合约束。'),
-      formula: 'w_target = Project(w_prior + Σλ_kP_k)',
+      body: t('每条观点按推力 λ 加到底仓上，所需资金按底仓比例由全部资产分摊，再投影进禁止做空、单资产上限、波动预算与闭合约束。'),
+      formula: 'w_target = Project(w_prior + Σλ_k(P_k − ΣP_k·w_prior))',
       live: <>{t('单观点推力上限')} ±<b>{fmtPct(maxTilt)}</b> · {t('触发规则')} <b>{triggeredRules.length}</b>{tf(' 条', '')} · {t('风控段合计')}<b>{fmtPp(guardrailShift)}</b></>,
     },
   ]
 
   return (
     <>
-      <p className="trace-note"><b>{t('可复算边界：')}</b>{t('页面展示落库参数、公式关系和完整输入血缘；生产系统由后端确定性代码使用同一 DecisionRecord 复算，前端只读展示，不在浏览器中重新估计协方差或改写权重。')}</p>
+      <p className="trace-note"><b>{t('可复算边界：')}</b>{t('页面只读展示落库的参数、公式和输入血缘，不在浏览器里重新估计协方差或改写权重；复算由后端按编号里的日期、情景和参数从数据文件重跑。')}</p>
 
       <div className="calc-stats">
         <span className="calc-stat">{t('本批次观点议案')}<b>{views.length}</b>{tf(' 条', '')}</span>
@@ -1181,6 +1202,8 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
           const rejected = view.lambda === 0 && view.lambda_raw !== 0
           const shownEntries = entries.slice(0, 6)
           const impacted = viewBucketIds(view)
+          const funding = bundle.display_buckets.filter((b) => !impacted.includes(b.id))
+            .reduce((s, b) => s + contribution(b.id, view.view_id), 0)
           const sourceInputs = (signal?.inputs ?? []).map((i) => `${i.data_id} · ${i.asof} · ${i.content_hash ?? i.hash}`).join('；')
           return (
             <article key={view.view_id} id={`trace-${view.view_id}`}
@@ -1197,7 +1220,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                   </div>
                   <div className="sid">{view.view_id}</div>
                 </div>
-                <span className="view-impact" style={{ color: view.lambda >= 0 ? 'var(--red)' : 'var(--green)' }}>{fmtPp(view.lambda)}</span>
+                <span className="view-impact" style={{ color: signColor(view.lambda) }}>{fmtPp(view.lambda)}</span>
               </div>
 
               <div className="trace-line"><b>{t('议题范围')}</b><span>{impacted.map((id) => t(bucketById[id].label)).join(' / ')}</span></div>
@@ -1227,7 +1250,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                     <span className="q-chip"><small>{t('先验锚 P·π')}</small>{fmtBp(anchor)}</span>
                     <span className="op">+</span>
                     <span className="q-chip" style={{ borderColor: METHOD_INFO[methodId].color }}><small>{t('信号倾斜')}</small>
-                      <span style={{ color: tilt >= 0 ? 'var(--red)' : 'var(--green)' }}>{tilt >= 0 ? '+' : ''}{fmtBp(tilt)}</span>
+                      <span style={{ color: signColor(tilt, 2) }}>{tilt >= 0.00005 ? '+' : ''}{fmtBp(tilt)}</span>
                     </span>
                     <span className="op">=</span>
                     <span className="q-chip total"><small>{t('观点收益 Q')}</small>{fmtBp(view.Q)}</span>
@@ -1273,10 +1296,16 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                       return (
                         <span key={bid} className="q-chip" style={{ borderColor: bucketById[bid].color }}>
                           <small>{t(bucketById[bid].label)}</small>
-                          <span style={{ color: c >= 0 ? 'var(--red)' : 'var(--green)' }}>{fmtPp(c)}</span>
+                          <span style={{ color: signColor(c) }}>{fmtPp(c)}</span>
                         </span>
                       )
                     })}
+                    {Math.abs(funding) >= 0.0005 && (
+                      <span className="q-chip">
+                        <small>{t('其余类别分摊')}</small>
+                        <span style={{ color: signColor(funding) }}>{fmtPp(funding)}</span>
+                      </span>
+                    )}
                   </span>
                 </span>
               </div>

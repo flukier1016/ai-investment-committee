@@ -310,7 +310,7 @@ function ConfigForm({ defaults, questions, types }: { defaults: AllocationConfig
       />
 
       <div className="demo-banner">
-        {t('Demo 演示数据 · 非投资建议 · 投资性格问卷为旧版静态页迁移 fixture，仅作展示；其结果只透明映射到风险参数与约束，不改变任何方法的话语权')}
+        {t('Demo 演示数据 · 非投资建议 · 问卷题目来自旧版静态页；点“应用到配置”会改目标波动、回撤容忍、单资产上限、债券底仓和调仓频率，不改变任何方法的话语权')}
       </div>
     </div>
   )
@@ -349,7 +349,7 @@ function ExecutionCard({ form, set }: { form: AllocationConfig; set: (p: Partial
             <option value="quarterly">{t('每季度')}</option>
           </select>
         </Field>
-        <PctField field="no_trade_band" label={t('免动带')} form={form} set={set} step={0.1} hint={t('日更模拟用；回测按固定周期调仓')} />
+        <PctField field="no_trade_band" label={t('免动带')} form={form} set={set} step={0.1} hint={t('只随决策存档；日更模拟固定用默认值，回测按固定周期调仓')} />
         <NumField field="cost_bps_per_side" label={t('单边成本（基点）')} form={form} set={set} step={1} />
       </div>
     </div>

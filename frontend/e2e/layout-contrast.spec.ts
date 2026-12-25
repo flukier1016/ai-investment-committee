@@ -166,3 +166,37 @@ test('手机上：质询正文看得到，标题不压住层号，明细表横�
   expect(await table.evaluate((node) => node.scrollLeft)).toBeGreaterThan(100)
   expect((await name.boundingBox())!.x).toBeCloseTo(before, 0)
 })
+
+test('观点矩阵滑动时标题栏、资产名和观点名都看得到，换标签从头看起', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 800 })
+  await open(page, 'trace', 'light', 'zh')
+  await page.getByRole('button', { name: '打开技术工作台' }).click()
+  await page.getByRole('tab', { name: '计算过程与溯源' }).click()
+  await page.locator('.trace-view-card').last().scrollIntoViewIfNeeded()
+  await page.getByRole('tab', { name: '观点矩阵' }).click()
+  await expect(page.locator('.matrix-intro')).toBeInViewport()
+
+  // 滑到最右下角：那一格属于哪个资产、哪条观点，还得看得出来
+  await page.locator('.wide-matrix tbody td').last().scrollIntoViewIfNeeded()
+  for (const selector of ['.modal-head b', '.wide-matrix .matrix-asset-head', '.wide-matrix tbody .matrix-row-label b']) {
+    const uncovered = await page.locator(selector).last().evaluate((node) => {
+      const box = node.getBoundingClientRect()
+      return node.contains(document.elementFromPoint(box.x + 8, box.y + box.height / 2))
+    })
+    expect(uncovered, selector).toBe(true)
+  }
+})
+
+test('命中率还在算的时候，驾驶舱的版面已经定好', async ({ page }) => {
+  let answer = () => {}
+  const computed = new Promise<void>((resolve) => { answer = resolve })
+  await page.route('**/api/outcomes**', async (route) => { await computed; await route.continue() })
+  await page.setViewportSize({ width: 1366, height: 900 })
+  await open(page, 'cockpit', 'light', 'zh')
+  const chart = page.locator('.app-card', { has: page.getByRole('heading', { name: '净值走势（模拟期）' }) })
+  const before = (await chart.boundingBox())!
+  answer()
+  await expect(page.getByText('条观点方向命中').first()).toBeVisible({ timeout: 45_000 })
+  const after = (await chart.boundingBox())!
+  expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y)).toBeLessThan(8)  // 数字和汉字混排，行高差几个像素
+})

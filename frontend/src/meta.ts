@@ -65,10 +65,16 @@ import { tf, type Theme } from './prefs'
 export const fmtPct = (v: number | null | undefined, digits = 1): string =>
   v === null || v === undefined || Number.isNaN(v) ? '—' : `${(v * 100).toFixed(digits)}%`
 
-/** 先取整再定正负号：-0.0004 取一位小数是 0.0，不能写成 -0.0。 */
+/** 先取整再定正负号：-0.0004 取一位小数是 0.0，既不写 -0.0 也不写 +0.0。 */
 const signed = (v: number, digits: number): string => {
   const rounded = Number(v.toFixed(digits))
-  return `${rounded >= 0 ? '+' : '-'}${Math.abs(rounded).toFixed(digits)}`
+  return `${rounded > 0 ? '+' : rounded < 0 ? '-' : ''}${Math.abs(rounded).toFixed(digits)}`
+}
+
+/** 红正绿负；按显示的小数位取整后是零就用中性色，免得没采纳的观点看着像在加仓。 */
+export const signColor = (v: number, digits = 1): string => {
+  const rounded = Number((v * 100).toFixed(digits))
+  return rounded > 0 ? 'var(--red)' : rounded < 0 ? 'var(--green)' : 'var(--muted)'
 }
 
 export const fmtPp = (v: number, digits = 1): string => `${signed(v * 100, digits)}${tf('个百分点', 'pp')}`

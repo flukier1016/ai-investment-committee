@@ -31,7 +31,7 @@ interface OverviewData {
 const QUICK_LINKS = [
   { to: '/trace', label: '决策溯源 · 旗舰', desc: '从数据输入、信号、观点到最终权重的三层全链路溯源' },
   { to: '/backtest', label: '回测分析', desc: '用当前配置逐期重放历史决策，对比基准与换手成本' },
-  { to: '/daily', label: '日更驾驶舱', desc: '每日信号变化、权重漂移与调仓建议' },
+  { to: '/daily', label: '日更驾驶舱', desc: '每日理想权重、持仓漂移与调仓触发' },
   { to: '/config', label: '配置', desc: '调整风险参数与约束，重新计算决策' },
 ]
 

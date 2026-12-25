@@ -44,7 +44,7 @@ export const dictA: Record<string, string> = {
     'Full three-layer trace from data inputs, signals and views to final weights',
   '用当前配置逐期重放历史决策，对比基准与换手成本':
     'Replay every historical decision with the current settings, against benchmarks and trading costs',
-  '每日信号变化、权重漂移与调仓建议': 'Daily signal changes, weight drift and rebalance suggestions',
+  '每日理想权重、持仓漂移与调仓触发': 'Daily ideal weights, position drift and rebalance triggers',
   '调整风险参数与约束，重新计算决策': 'Adjust risk parameters and constraints, then recompute the decision',
 
   // ---- 配置 ----
@@ -56,7 +56,8 @@ export const dictA: Record<string, string> = {
   '计价币种': 'Base Currency',
   '执行': 'Execution',
   '调仓频率': 'Rebalance Frequency',
-  '日更模拟用；回测按固定周期调仓': 'Used by the daily simulation; the backtest rebalances on a fixed schedule',
+  '只随决策存档；日更模拟固定用默认值，回测按固定周期调仓':
+    'Stored with the decision. The daily simulation always uses the default; the backtest rebalances on a fixed schedule',
   '只随决策存档，不约束权重': 'Stored with the decision; does not constrain weights',
   '只随决策存档，不做汇率换算': 'Stored with the decision; no currency conversion',
   'Ω 随它同比例变化，单独调整不改变权重': 'Ω scales with it, so changing it alone leaves weights unchanged',
@@ -108,8 +109,8 @@ export const dictA: Record<string, string> = {
   '应用到配置': 'Apply to Config',
   '只映射风险参数与约束，不改变任何方法的话语权':
     'Maps only risk parameters and constraints; never changes any method\'s say',
-  'Demo 演示数据 · 非投资建议 · 投资性格问卷为旧版静态页迁移 fixture，仅作展示；其结果只透明映射到风险参数与约束，不改变任何方法的话语权':
-    'Demo data · Not investment advice · The quiz is a legacy static-page fixture for display only; results map transparently to risk parameters and constraints without changing any method\'s say',
+  'Demo 演示数据 · 非投资建议 · 问卷题目来自旧版静态页；点“应用到配置”会改目标波动、回撤容忍、单资产上限、债券底仓和调仓频率，不改变任何方法的话语权':
+    'Demo data · Not investment advice · Questions come from the old static page. “Apply to Config” changes target volatility, drawdown tolerance, the single-asset cap, the bond floor and the rebalance frequency, never any method\'s say',
 
   // ---- 组合驾驶舱 ----
   '风险预算、净值、权重漂移、事件与市场快照一屏总览':
@@ -135,7 +136,8 @@ export const dictA: Record<string, string> = {
   '带宽': 'Band',
   '未来事件带': 'Upcoming Events',
   '演示日历没有这个日期附近的事件': 'The demo calendar has no events around this date',
-  '事件带来自旧静态页迁移 fixture，仅演示': 'Demo fixture migrated from the old static page',
+  '演示日历来自旧版静态页；引擎用的 PMI 和 CPI 按次月 10 日公布计':
+    'Demo calendar from the old static page; the engine treats PMI and CPI as published on the 10th of the following month',
   '今日': 'Today',
   '闭合检查与系统健康': 'Closure Checks & System Health',
   '权重合计闭合': 'Weight sum closure',

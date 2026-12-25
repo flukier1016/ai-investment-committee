@@ -1843,10 +1843,13 @@
     .modal::backdrop { background: none; }
     :root:has(.modal[open]) { overflow: hidden; }
 
+    /* 只有正文滚动：标题栏不会被盖住，矩阵的表头和首列也才能分别贴住上边和左边 */
     .modal-card {
+      display: flex;
+      flex-direction: column;
       width: min(1320px, calc(100vw - 44px));
       max-height: calc(100vh - 44px);
-      overflow: auto;
+      overflow: hidden;
       background: var(--paper);
       border: 1px solid var(--line-strong);
       border-radius: 8px;
@@ -1854,9 +1857,7 @@
     }
 
     .modal-head {
-      position: sticky;
-      top: 0;
-      z-index: 1;
+      flex: none;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -1900,14 +1901,26 @@
     }
 
     .modal-body {
-      padding: 14px 16px 18px;
-      overflow-x: auto;
+      --pad-top: 14px;
+      --pad-side: 16px;
+      min-height: 0;
+      padding: var(--pad-top) var(--pad-side) 18px;
+      overflow: auto;
     }
 
     .wide-matrix {
       min-width: 2800px;
+      border-collapse: separate;  /* 合并的边框不跟着贴边的表头走，会漏出底下的数字 */
+      border-spacing: 0;
       font-family: var(--mono);
       font-size: .68rem;
+    }
+
+    /* 贴到滚动区的最边上：留着内边距的话，滚过去的内容会从缝里露出来 */
+    .wide-matrix thead {
+      position: sticky;
+      top: calc(-1 * var(--pad-top));
+      z-index: 2;
     }
 
     .wide-matrix td,
@@ -1948,7 +1961,7 @@
 
     .wide-matrix .matrix-row-label {
       position: sticky;
-      left: 0;
+      left: calc(-1 * var(--pad-side));
       background: var(--surface-2);
       text-align: left;
       z-index: 1;
@@ -2107,6 +2120,9 @@
       color: var(--muted);
     }
 
+    /* 公式和它的说明各占一行，不接成一句 */
+    .trace-line .small { display: block; }
+
     .trace-line code {
       color: var(--bl-ink);
       font-family: var(--mono);
@@ -2175,6 +2191,8 @@
       .risk-perspective-basis { justify-self: start; }
       .risk-perspective-grid { grid-template-columns: 1fr; }
       .matrix-intro { flex-direction: column; }
+      .wide-matrix .matrix-row-label { width: 148px; min-width: 148px; max-width: 148px; }
+      .wide-matrix .method-badge { white-space: normal; }
       .metric-row { grid-template-columns: 1fr; }
       .prior-row { grid-template-columns: 82px 1fr auto; }
       .weight-row { grid-template-columns: 1fr; }

@@ -103,6 +103,7 @@ export const dictCore: Record<string, string> = {
   '作用于': 'Acts on ', '血缘已记录': 'lineage recorded',
   '观点收益': 'View return', '对本类权重': 'Impact here',
   '本资产类别本批次无战术观点。': 'No tactical views for this class in this batch.',
+  '其他观点按底仓比例筹资，合计': 'Other views, funded pro rata from the base:',
   '同一相对观点会同时出现在它影响的资产类别下。': 'A relative view appears under every class it affects.',
   '收起资产类别': 'Collapse classes', '展开全部类别': 'Expand all classes',
   '打开技术工作台': 'Open Workbench',
@@ -160,6 +161,7 @@ export const dictCore: Record<string, string> = {
   '输入降级': 'Degraded inputs',
   '决策命中率（结果账本）': 'Decision Hit Rates (Outcomes Ledger)',
   '正在解算历史结果…': 'Resolving historical outcomes…',
+  '解算中': 'Resolving',
   '已解算': 'Resolved', '待解算': 'Pending', '持有期': 'Horizon ', '个交易日': ' trading days',
   '条观点方向命中': 'view calls hit', '暂无数据': 'No data',
   '象限判断命中率': 'Regime Call Hit Rate', '次象限判定': ' regime calls',
@@ -172,7 +174,7 @@ export const dictCore: Record<string, string> = {
   '观点涉及资产': 'Assets in view', 'P 构造': 'P construction', 'Q 推导': 'Q derivation',
   '观点方差': 'View variance', '不确定性': 'Uncertainty', '权重推力': 'Weight push',
   '推导': 'Derivation', '在技术工作台查看完整计算': 'Open full calculation in Workbench',
-  '源信号': 'Source signals', '贡献': 'Contribution', '汇总桶目标': 'Bucket target',
+  '源信号': 'Source signals', '信号强度': 'Signal strength', '依据': 'Rationale', '贡献': 'Contribution', '汇总桶目标': 'Bucket target',
   '闭合': 'Closure',
 
   // ---- 技术工作台 ----
@@ -180,8 +182,8 @@ export const dictCore: Record<string, string> = {
   '观点矩阵、计算过程与完整血缘': 'View matrix, calculations and full lineage',
   '观点矩阵': 'View Matrix', '计算过程与溯源': 'Calculations & Lineage',
   '可复算边界：': 'Reproducibility boundary: ',
-  '页面展示落库参数、公式关系和完整输入血缘；生产系统由后端确定性代码使用同一 DecisionRecord 复算，前端只读展示，不在浏览器中重新估计协方差或改写权重。':
-    'This page renders stored parameters, formula relations and full input lineage. Production recomputes from the same DecisionRecord in deterministic backend code; the frontend never re-estimates covariance or rewrites weights.',
+  '页面只读展示落库的参数、公式和输入血缘，不在浏览器里重新估计协方差或改写权重；复算由后端按编号里的日期、情景和参数从数据文件重跑。':
+    'This page only displays stored parameters, formulas and input lineage; it never re-estimates covariance or rewrites weights in the browser. To reproduce a decision, the backend reruns it from the data files with the date, scenario and settings in its ID.',
   '本批次观点议案': 'View proposals this batch ',
   '采纳': 'Adopted', '截断': 'Capped', '未采纳': 'Rejected',
   '已采纳': 'Adopted', '已截断': 'Capped',
@@ -191,21 +193,21 @@ export const dictCore: Record<string, string> = {
     'Covariance + four-class risk budgets build the base; implied equilibrium returns anchor every view.',
   '风险厌恶': 'Risk aversion', '桶级先验收益': 'Bucket prior returns ',
   '三专家装配观点议案': 'Three Experts Assemble Proposals',
-  'P 定义资产暴露，Q 锚定先验隐含收益再加信号倾斜，置信度经校准映射为不确定性 Ω。':
-    'P defines exposure; Q anchors on the implied prior plus a signal tilt; confidence maps to uncertainty Ω.',
+  'P 定义资产暴露，Q 锚定先验隐含收益再加信号倾斜，置信度按固定公式映射为不确定性 Ω。':
+    'P defines exposure; Q anchors on the implied prior plus a signal tilt; a fixed formula maps confidence to uncertainty Ω.',
   '议案': 'Proposals ',
   'Black-Litterman Model 贝叶斯融合': 'Black-Litterman Model Bayesian Fusion',
   '观点与先验按不确定性加权融合；置信度越低，观点对后验收益与权重推力的话语权越小。':
     'Views and prior fuse weighted by uncertainty; lower confidence means less say over posterior returns and weight pushes.',
   '推力合成与风控投影': 'Compose Pushes & Project Through Risk',
-  '按每条观点的权重推力 λ 合成目标，再投影进禁止做空、单资产上限、波动预算与闭合约束。':
-    'Targets compose from each view\'s push λ, then project into long-only, single-asset caps, vol budget and closure constraints.',
+  '每条观点按推力 λ 加到底仓上，所需资金按底仓比例由全部资产分摊，再投影进禁止做空、单资产上限、波动预算与闭合约束。':
+    'Each view pushes the base by λ, funded pro rata from every holding; the result is projected into the long-only, single-asset, volatility and closure constraints.',
   '单观点推力上限': 'Per-view push cap', '风控段合计': 'Guardrail segment total ',
   '议案逐条复核 · 每条观点的完整算路（暴露 → 收益 → 不确定性 → 推力 → 归因）':
     'Proposal-by-Proposal Review · Full Path (Exposure → Return → Uncertainty → Push → Attribution)',
   '议题范围': 'Scope', '暴露构成 P': 'Exposure P', '观点收益 Q': 'View Return Q',
   '不确定性 Ω': 'Uncertainty Ω', '权重推力 λ': 'Weight Push λ',
-  '业务判断': 'Judgement', '归因去向': 'Attribution', '输入与指纹': 'Inputs & Fingerprint',
+  '业务判断': 'Judgement', '归因去向': 'Attribution', '其余类别分摊': 'Spread over the rest', '输入与指纹': 'Inputs & Fingerprint',
   '先验锚 P·π': 'Prior anchor P·π', '信号倾斜': 'Signal tilt',
   '绝对观点腿': 'Absolute leg', '多头腿': 'Long leg', '空头腿': 'Short leg',
   '…另': '… ', '项，完整暴露见观点矩阵': ' more; see View Matrix for full exposure',
@@ -217,8 +219,8 @@ export const dictCore: Record<string, string> = {
 
   // ---- 观点矩阵页 ----
   'P 矩阵：': 'P matrix: ',
-  '正数表示多头暴露，负数表示空头暴露；绝对观点单腿归一，相对观点的多空两腿分别归一。':
-    'positive = long exposure, negative = short. Absolute views normalize one leg; relative views normalize each leg.',
+  '绝对观点的 P 恒为正、合计 1，看多看空由 λ 的正负决定；相对观点看好的一侧为正、另一侧为负，两腿各自归一。':
+    'absolute views have positive P summing to 1, and the sign of λ says long or short; in relative views the favored side is positive, the other negative, each leg normalized to 1.',
   '行 = ': 'Rows = ', '条观点 · 列 = ': ' views · Cols = ',
   '观点 / 资产': 'View / Asset', '查看本行计算': 'View this row',
 

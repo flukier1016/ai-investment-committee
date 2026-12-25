@@ -7,7 +7,7 @@ import LoadError from '../components/LoadError'
 import { useScenario } from '../scenario'
 import {
   BUCKET_META, CLASS_META, METHOD_META, BUCKET_ORDER, CLASS_ORDER, LAYER_ZH,
-  fmtAsof, fmtDecisionId, fmtPct, fmtPp, fmtSignedPct,
+  fmtAsof, fmtDecisionId, fmtPct, fmtPp, fmtSignedPct, signColor,
 } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import { useLoad } from '../useLoad'
@@ -238,7 +238,7 @@ export default function WeeklyPage() {
                         <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: BUCKET_META[b]?.color ?? 'var(--teal)', marginRight: 7 }} />
                         {t(BUCKET_META[b]?.label ?? b)}
                       </span>
-                      <b className={`mono ${v >= 0 ? 'pos' : 'neg'}`}>{fmtPp(v)}</b>
+                      <b className="mono" style={{ color: signColor(v) }}>{fmtPp(v)}</b>
                     </div>
                   )
                 })
@@ -274,7 +274,7 @@ export default function WeeklyPage() {
                   <div key={c.bucket} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 0', borderTop: '1px solid var(--line)', fontSize: 12.5 }}>
                     <span>{t(c.label)}</span>
                     <span className="mono">
-                      {fmtPct(c.prev, 1)} → {fmtPct(c.now, 1)}{tf('（', ' (')}<b className={c.delta >= 0 ? 'pos' : 'neg'}>{fmtPp(c.delta)}</b>{tf('）', ')')}
+                      {fmtPct(c.prev, 1)} → {fmtPct(c.now, 1)}{tf('（', ' (')}<b style={{ color: signColor(c.delta) }}>{fmtPp(c.delta)}</b>{tf('）', ')')}
                     </span>
                   </div>
                 ))
