@@ -167,6 +167,32 @@ test('手机上：质询正文看得到，标题不压住层号，明细表横�
   expect((await name.boundingBox())!.x).toBeCloseTo(before, 0)
 })
 
+test('明细表展开后整张都看得到，不用在小框里滚', async ({ page }) => {
+  await open(page, 'trace', 'light', 'zh')
+  const table = page.locator('.detail-table')
+  const hidden = () => table.evaluate((node) => node.scrollHeight - node.clientHeight)
+  expect(await hidden()).toBeLessThanOrEqual(1)
+  await page.getByRole('button', { name: '显示全部明细' }).click()
+  await expect(table.locator('tbody tr')).toHaveCount(27)
+  expect(await hidden()).toBeLessThanOrEqual(1)
+})
+
+test('涨跌幅按显示的位数是零，就不标红绿', async ({ page }) => {
+  await page.route('**/api/daily?*', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ response, json: { ...body, held_weights: Object.fromEntries(
+      Object.entries(body.ideal_weights as Record<string, number>).map(([id, weight], i) => [id, weight + (i % 2 ? 0.00004 : -0.00004)])) } })
+  })
+  await open(page, 'daily', 'light', 'zh')
+  const cells = page.locator('.data-table tbody td:last-child')
+  await expect(cells.first()).toHaveText('0.00%')
+  for (const cell of await cells.all()) {
+    await expect(cell).toHaveText('0.00%')
+    await expect(cell).not.toHaveClass(/pos|neg/)
+  }
+})
+
 test('观点矩阵滑动时标题栏、资产名和观点名都看得到，换标签从头看起', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 800 })
   await open(page, 'trace', 'light', 'zh')

@@ -6,7 +6,7 @@ import { ScenarioPicker } from '../components/Layout'
 import Chart from '../components/Chart'
 import DecisionLink from '../components/DecisionLink'
 import LoadError from '../components/LoadError'
-import { BUCKET_META, BUCKET_ORDER, chartTheme, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtSignedPct, signColor } from '../meta'
+import { BUCKET_META, BUCKET_ORDER, chartTheme, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtSignedPct, signClass, signColor } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import { useLoad } from '../useLoad'
 
@@ -150,7 +150,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
         </div>
         <div className="app-card">
           <div className="kpi-label">{t('当前回撤')}</div>
-          <div className={`kpi-value ${data.current_drawdown >= 0 ? 'pos' : 'neg'}`}>
+          <div className={`kpi-value ${signClass(data.current_drawdown, 2)}`}>
             {fmtSignedPct(data.current_drawdown, 2)}
           </div>
           <div style={subNote}>{t('相对模拟期净值高点')}</div>
@@ -280,10 +280,10 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
               <tr>
                 <th>{t('资产')}</th>
                 <th>{t('所属桶')}</th>
-                <th style={{ textAlign: 'right' }}>{t('现价')}</th>
+                <th style={{ textAlign: 'right' }}>{t('指数水平')}</th>
                 <th style={{ textAlign: 'right' }}>{t('近一周')}</th>
                 <th style={{ textAlign: 'right' }}>{t('年初至今')}</th>
-                <th style={{ textAlign: 'right' }}>{t('3月年化波动')}</th>
+                <th style={{ textAlign: 'right' }}>{t('近三个月年化波动')}</th>
               </tr>
             </thead>
             <tbody>
@@ -292,10 +292,10 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
                   <td title={t(row.name)}>{t(row.short_name)}</td>
                   <td><BucketTag bucket={row.bucket} /></td>
                   <td style={{ textAlign: 'right' }}>{row.px.toFixed(2)}</td>
-                  <td style={{ textAlign: 'right' }} className={row.chg_1w >= 0 ? 'pos' : 'neg'}>
+                  <td style={{ textAlign: 'right' }} className={signClass(row.chg_1w, 2)}>
                     {fmtSignedPct(row.chg_1w, 2)}
                   </td>
-                  <td style={{ textAlign: 'right' }} className={row.ytd >= 0 ? 'pos' : 'neg'}>
+                  <td style={{ textAlign: 'right' }} className={signClass(row.ytd, 1)}>
                     {fmtSignedPct(row.ytd, 1)}
                   </td>
                   <td style={{ textAlign: 'right' }}>{fmtPct(row.vol_3m, 1)}</td>
@@ -349,7 +349,7 @@ function OutcomesCard({ scenarioId }: { scenarioId: string }) {
         </div>
       </div>
       <div className="small outcomes-note">
-        <span style={{ visibility: data ? 'visible' : 'hidden' }}>{t('命中指观点的方向与持有期内相对等权组合的实际超额收益一致；月均 α 未扣交易成本。')}</span>
+        <span style={{ visibility: data ? 'visible' : 'hidden' }}>{t('命中指方向和持有期内的实际超额收益一致：单类观点、象限判断都和等权组合比，股债观点比中国股票减中国债券。月均 α 未扣交易成本。')}</span>
         {!data && <span role="status">{t('正在解算历史结果…')}</span>}
       </div>
     </div>
@@ -377,7 +377,7 @@ export default function CockpitPage() {
       {error
         ? <LoadError error={error} reload={reload} />
         : !data
-          ? <div className="loading-block">{t('正在加载组合驾驶舱数据…')}</div>
+          ? <div className="loading-block" role="status">{t('正在加载组合驾驶舱数据…')}</div>
           : <CockpitBody data={data} />}
 
       <div className="demo-banner">{t('Demo 演示数据 · 非投资建议')}</div>

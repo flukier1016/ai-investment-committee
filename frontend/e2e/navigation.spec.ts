@@ -229,6 +229,14 @@ test('协方差窗口比历史长时，结果里说明没有取满', async ({ pa
   await expect(page.getByText(/只有 \d+ 个交易日的数据，协方差窗口没有取满/)).toBeVisible({ timeout: 60_000 })
 })
 
+test('情景回放两边选同一个情景，不说输入指纹不同', async ({ page }) => {
+  await page.goto('/scenarios')
+  await expect(page.getByText('输入指纹不同')).toBeVisible({ timeout: 45_000 })
+  await page.getByLabel('对比情景 other').selectOption('recovery_2026')
+  await expect(page.getByText('输入指纹相同，结果也相同')).toBeVisible({ timeout: 45_000 })
+  await expect(page.getByText('输入指纹不同')).toHaveCount(0)
+})
+
 test('只有改过的配置才算自定义，固定按默认配置算的页面会说明', async ({ page }) => {
   const notice = page.getByRole('note').filter({ hasText: '始终按默认配置计算' })
   await page.goto('/config')

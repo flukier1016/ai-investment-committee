@@ -7,7 +7,7 @@ import LoadError from '../components/LoadError'
 import { useScenario } from '../scenario'
 import {
   BUCKET_META, CLASS_META, METHOD_META, BUCKET_ORDER, CLASS_ORDER, LAYER_ZH,
-  fmtAsof, fmtDecisionId, fmtPct, fmtPp, fmtSignedPct, signColor,
+  fmtAsof, fmtDecisionId, fmtPct, fmtPp, fmtSignedPct, signClass, signColor,
 } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import { useLoad } from '../useLoad'
@@ -124,7 +124,7 @@ export default function WeeklyPage() {
               cursor: data ? 'pointer' : 'not-allowed', opacity: data ? 1 : 0.55,
             }}
           >
-            {t('导出 Markdown')}
+            {tf('导出 Markdown', 'Export Markdown (Chinese)')}
           </button>
           <ScenarioPicker />
         </div>
@@ -138,7 +138,7 @@ export default function WeeklyPage() {
       {error ? (
         <LoadError error={error} reload={reload} />
       ) : !data ? (
-        <div className="loading-block">{t('周度纪要加载中…')}</div>
+        <div className="loading-block" role="status">{t('周度纪要加载中…')}</div>
       ) : (
         <div className="page-grid">
           {/* a. 摘要行 */}
@@ -168,7 +168,7 @@ export default function WeeklyPage() {
                   <div key={b} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0' }}>
                     <span style={{ width: tf('5em', '7.5em'), fontSize: 12.5, flexShrink: 0 }}>{t(BUCKET_META[b]?.label ?? b)}</span>
                     <HBar value={v} max={chgMax} color={v >= 0 ? 'var(--red)' : 'var(--green)'} />
-                    <b className={`mono ${v >= 0 ? 'pos' : 'neg'}`} style={{ width: 58, textAlign: 'right', flexShrink: 0 }}>
+                    <b className={`mono ${signClass(v, 2)}`} style={{ width: 58, textAlign: 'right', flexShrink: 0 }}>
                       {fmtSignedPct(v, 2)}
                     </b>
                   </div>
@@ -243,7 +243,7 @@ export default function WeeklyPage() {
                   )
                 })
               )}
-              <div className="kpi-label" style={{ marginTop: 8 }}>{t('相对战略底仓的偏离 · 红正绿负')}</div>
+              <div className="kpi-label" style={{ marginTop: 8 }}>{t('相对战略底仓的偏离 · 红正绿负 · 接近底仓的桶不列')}</div>
             </div>
 
             {/* f. 目标权重与变化 */}

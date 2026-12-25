@@ -8,7 +8,7 @@ import { ScenarioPicker } from '../components/Layout'
 import Conclusion from '../components/Conclusion'
 import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
-import { CLASS_META, CLASS_ORDER, fmtAsof, fmtDecisionId, fmtPct, fmtPp } from '../meta'
+import { CLASS_META, CLASS_ORDER, fmtAsof, fmtDecisionId, fmtPct, fmtPp, triggeredRules } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import type { AllocationConfig, AssetOption, DecisionTraceBundle } from '../types'
 import { useLoad } from '../useLoad'
@@ -219,7 +219,7 @@ export default function ConfigPage() {
         <ScenarioPicker />
       </div>
 
-      {loading && <div className="loading-block">{t('正在加载默认配置…')}</div>}
+      {loading && <div className="loading-block" role="status">{t('正在加载默认配置…')}</div>}
       {error && <LoadError error={error} reload={reload} />}
       {data && (
         <ConfigForm defaults={data.config} questions={personality?.questionnaire ?? []}
@@ -354,7 +354,7 @@ function ExecutionCard({ form, set }: { form: AllocationConfig; set: (p: Partial
             <option value="quarterly">{t('每季度')}</option>
           </select>
         </Field>
-        <PctField field="no_trade_band" label={t('免动带')} form={form} set={set} step={0.1} hint={t('只随决策存档；日更模拟固定用默认值，回测按固定周期调仓')} />
+        <PctField field="no_trade_band" label={t('免交易带')} form={form} set={set} step={0.1} hint={t('只随决策存档；日更模拟固定用默认值，回测按固定周期调仓')} />
         <NumField field="cost_bps_per_side" label={t('单边成本（基点）')} form={form} set={set} step={1} />
       </div>
     </div>
@@ -488,7 +488,7 @@ function ActionCard({
 }
 
 function ResultCard({ result }: { result: DecisionTraceBundle }) {
-  const triggered = result.guardrail_actions.filter((g) => g.triggered)
+  const triggered = triggeredRules(result.guardrail_actions)
   const maxW = Math.max(
     ...CLASS_ORDER.map((id) => Math.max(result.class_weights[id] ?? 0, result.prior.class_weights[id] ?? 0)),
     0.0001,
@@ -667,7 +667,7 @@ function QuizCard({
             {t('应用到配置')}
           </button>
           <span style={{ fontSize: 11.5, color: 'var(--muted)', marginLeft: 10 }}>
-            {t('只映射风险参数与约束，不改变任何方法的话语权')}
+            {t('只改上限、下限和调仓频率：没碰到限制时权重不变，也不改变任何方法的话语权')}
           </span>
         </div>
       )}

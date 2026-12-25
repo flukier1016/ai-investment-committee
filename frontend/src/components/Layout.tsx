@@ -82,14 +82,14 @@ export default function Layout() {
         ))}
       </nav>
       <main className="app-main">
-        {DEFAULT_CONFIG_PAGES.includes(pathname) && savedConfig() && (
+        {DEFAULT_CONFIG_PAGES.includes(pathname.replace(/\/+$/, '')) && savedConfig() && (
           <p className="demo-banner" role="note">
             {tf('本页始终按默认配置计算；你保存的配置只用于决策溯源和回测。',
               'This page always uses the default settings. Your saved settings apply only to Decision Trace and Backtest.')}
           </p>
         )}
         <ErrorBoundary key={pathname}>
-          <Suspense fallback={<div className="loading-block">{tf('正在打开页面…', 'Opening the page…')}</div>}>
+          <Suspense fallback={<div className="loading-block" role="status">{tf('正在打开页面…', 'Opening the page…')}</div>}>
             <Outlet />
           </Suspense>
         </ErrorBoundary>

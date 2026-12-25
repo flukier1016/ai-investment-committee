@@ -234,7 +234,7 @@
 
     .status-line.warn {
       --status-color: var(--red);
-      --status-bg: rgba(184, 76, 72, .07);
+      --status-bg: rgba(184, 76, 72, .04);
       --status-border: rgba(184, 76, 72, .25);
     }
 
@@ -763,7 +763,7 @@
     .matrix-trace-link:focus-visible,
     .part:focus-visible,
     summary:focus-visible {
-      outline: 3px solid rgba(21, 154, 136, .28);
+      outline: 2px solid var(--teal);
       outline-offset: 2px;
     }
 
@@ -1138,7 +1138,7 @@
     }
 
     .engine-formula {
-      border: 1px solid #cbd5e2;
+      border: 1px solid var(--bl-line);
       border-radius: 5px;
       padding: 5px 6px;
       background: var(--paper);
@@ -1340,7 +1340,6 @@
     }
 
     .detail-table {
-      max-height: 266px;
       overflow: auto;
       border: 1px solid var(--line);
       border-radius: 8px;
@@ -1380,10 +1379,6 @@
 
     .appendix-panel .section-sub {
       margin-bottom: 12px;
-    }
-
-    .bottom-appendix .detail-table {
-      max-height: 320px;
     }
 
     .bucket-drilldown {
@@ -1583,9 +1578,10 @@
     .risk-perspective-title,
     .risk-perspective-card-head {
       display: flex;
+      flex-wrap: wrap;  /* 英文名称长，放不下时标签换到下一行，不把单词拆开 */
       justify-content: space-between;
       align-items: start;
-      gap: 10px;
+      gap: 6px 10px;
     }
 
     .risk-perspective-title {
@@ -1982,6 +1978,8 @@
       white-space: normal;
     }
 
+    .wide-matrix tbody .matrix-row-label { color: var(--ink); font-weight: 400; }
+
     .matrix-asset-name,
     .matrix-asset-code,
     .matrix-asset-category {
@@ -2092,7 +2090,7 @@
 
     .trace-note {
       margin: 0 0 12px;
-      border: 1px solid #cbd5e2;
+      border: 1px solid var(--bl-line);
       border-left: 4px solid var(--bl);
       border-radius: 7px;
       padding: 9px 10px;

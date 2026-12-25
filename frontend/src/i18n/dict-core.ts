@@ -45,7 +45,7 @@ export const dictCore: Record<string, string> = {
   '决策溯源 · 一页式三层看板': 'Decision Trace · One-Page Three-Layer Board',
   '中国投资者视角 · 27 项明细资产 · 五类目标权重与全链路归因 · 研究推演，非投资建议':
     'China-investor lens · 27 assets · 5-class target weights with full attribution · Research only, not investment advice',
-  '演示模式': 'Demo Mode',
+  '演示模式': 'Demo Mode', '回测中的一期': 'One Backtest Period', '日更中的一天': 'One Daily-Monitor Day',
   '项明细资产': ' assets', '个汇总桶': ' buckets',
   '时点': 'As of', '指纹': 'Fingerprint',
   '最终结果': 'FINAL RESULT',
@@ -130,8 +130,8 @@ export const dictCore: Record<string, string> = {
   '显示全部明细': 'Show all', '收起明细': 'Collapse',
   '展示硬约束规则的触发状态，用于复核最终目标权重。': 'Hard-constraint rule status for verifying final weights.',
   '通过': 'PASS', '触发': 'HIT',
-  'Demo 演示数据 · 所有数字由后端确定性代码从数据快照计算，前端只读展示 · 非投资建议':
-    'Demo data · All numbers computed deterministically by the backend from data snapshots; frontend is read-only · Not investment advice',
+  'Demo 演示数据 · 所有数字由后端确定性代码从数据快照计算，前端只读展示；显示时四舍五入，相加可能差末位 · 非投资建议':
+    'Demo data · All numbers computed deterministically by the backend from data snapshots; the page only displays them, rounded, so sums can differ in the last digit · Not investment advice',
   '溯源': 'TRACE', '信号': 'Signal', '归因': 'Attribution',
   '关闭': 'Close',
 
@@ -163,8 +163,8 @@ export const dictCore: Record<string, string> = {
   '输入降级': 'Degraded inputs',
   '决策命中率（结果账本）': 'Decision Hit Rates (Outcomes Ledger)',
   '正在解算历史结果…': 'Resolving historical outcomes…',
-  '命中指观点的方向与持有期内相对等权组合的实际超额收益一致；月均 α 未扣交易成本。':
-    'A hit means the view’s direction matched the realized excess return over the equal-weight portfolio during the holding period; average α is before trading costs.',
+  '命中指方向和持有期内的实际超额收益一致：单类观点、象限判断都和等权组合比，股债观点比中国股票减中国债券。月均 α 未扣交易成本。':
+    'A hit means the direction matched the realized excess return over the holding period: single-class views and regime calls against the equal-weight portfolio, the stock–bond view as China equity minus China bonds. Average α is before trading costs.',
   '已解算': 'Resolved', '待解算': 'Pending', '持有期': 'Horizon ', '个交易日': ' trading days',
   '条观点方向命中': 'view calls hit', '暂无数据': 'No data',
   '象限判断命中率': 'Regime Call Hit Rate', '次象限判定': ' regime calls',
@@ -200,12 +200,12 @@ export const dictCore: Record<string, string> = {
     'P defines exposure; Q anchors on the implied prior plus a signal tilt; a fixed formula maps confidence to uncertainty Ω.',
   '议案': 'Proposals ',
   'Black-Litterman Model 贝叶斯融合': 'Black-Litterman Model Bayesian Fusion',
-  '观点与先验按不确定性加权融合，单观点推力上限和方向纪律放进同一次求解；置信度越低，观点对后验收益与权重推力的话语权越小。':
-    'Views and prior fuse weighted by uncertainty, with the per-view push cap and direction discipline solved in the same step; lower confidence means less say over posterior returns and weight pushes.',
+  '观点与先验按不确定性加权融合。λ₀ 是两条界限都不设时的解，λ 是单观点推力上限和方向纪律之内的解；置信度越低，话语权越小。':
+    'Views and prior fuse weighted by uncertainty. λ₀ is the solution without either limit; λ is the solution within the per-view push cap and direction discipline. Lower confidence means less say.',
   '推力合成与风控投影': 'Compose Pushes & Project Through Risk',
   '每条观点按推力 λ 加到底仓上，所需资金按底仓比例由全部资产分摊，再投影进禁止做空、单资产上限、波动预算与闭合约束。':
     'Each view pushes the base by λ, funded pro rata from every holding; the result is projected into the long-only, single-asset, volatility and closure constraints.',
-  '单观点推力上限': 'Per-view push cap', '风控段合计': 'Guardrail segment total ',
+  '单观点推力上限': 'Per-view push cap', '风控挪动权重（单边）': 'Moved by guardrails (one-way)',
   '议案逐条复核 · 每条观点的完整算路（暴露 → 收益 → 不确定性 → 推力 → 归因）':
     'Proposal-by-Proposal Review · Full Path (Exposure → Return → Uncertainty → Push → Attribution)',
   '议题范围': 'Scope', '暴露构成 P': 'Exposure P', '观点收益 Q': 'View Return Q',
@@ -217,8 +217,7 @@ export const dictCore: Record<string, string> = {
   '置信度越低 → Ω 越大 → 该议案在合议中的话语权越小': 'Lower confidence → larger Ω → less say in the fusion',
   '采纳其他议案后，后验收益已达到或越过它的目标，按方向纪律未采纳': 'The other adopted proposals already take the posterior to or past its target, so direction discipline leaves it out',
   '已到单观点推力上限，等于把置信度调低到刚好用满上限': 'At the per-view push cap, as if its confidence were lowered until it just fills the cap',
-  '其他议案碰到上限后一起重解，λ 与原始值不同': 'Re-solved together with the proposals at their cap, so λ differs from the raw value',
-  'He-Litterman 原始': 'raw He-Litterman',
+  '其他议案碰到上限或未被采纳后一起重解，λ 与 λ₀ 不同': 'Re-solved together with the proposals that hit their cap or were left out, so λ differs from λ₀',
   '推力刻度': 'Push scale',
 
   // ---- 观点矩阵页 ----

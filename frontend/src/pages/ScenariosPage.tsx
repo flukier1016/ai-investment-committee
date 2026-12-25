@@ -6,7 +6,7 @@ import type { DecisionTraceBundle, Scenario, TracedSignal } from '../types'
 import { useLoad } from '../useLoad'
 import {
   BUCKET_META, BUCKET_ORDER, CLASS_META, CLASS_ORDER, METHOD_META, chartTheme,
-  fmtAsof, fmtDecisionId, fmtPct,
+  fmtAsof, fmtDecisionId, fmtPct, triggeredRules,
 } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import Chart from '../components/Chart'
@@ -37,7 +37,7 @@ function ScenarioCard({ bundle, scenarioMeta, role, bucketMax }: {
   const signals = bundle.input_signals
     .map((id) => bundle.signals_by_id[id])
     .filter((s): s is TracedSignal => Boolean(s))
-  const triggered = bundle.guardrail_actions.filter((g) => g.triggered)
+  const triggered = triggeredRules(bundle.guardrail_actions)
 
   return (
     <div className="app-card">
@@ -227,7 +227,7 @@ export default function ScenariosPage() {
       <div className="demo-banner">{t('Demo 演示数据 · 非投资建议 · 两个情景由同一决策引擎重算，仅输入数据的可见时点不同')}</div>
 
       {error && <LoadError error={error} reload={reload} />}
-      {loading && <div className="loading-block">{t('正在按各自 as-of 时点重算两条决策链…')}</div>}
+      {loading && <div className="loading-block" role="status">{t('正在按各自 as-of 时点重算两条决策链…')}</div>}
 
       {data && (
         <div className="page-grid">
@@ -251,8 +251,10 @@ export default function ScenariosPage() {
             <p style={{ margin: '0 0 10px', fontSize: 12.5, lineHeight: 1.6, color: 'var(--muted)' }}>
               {tf('两个情景用同一组参数、同一版引擎重算（', 'Both scenarios are recomputed with the same parameters and the same engine (')}
               <span className="mono">{data.base.engine_version} · {data.base.code_version}</span>
-              {tf('），差别只在当天能看到的数据；输入指纹不同，说明两次用的不是同一份数据。',
-                '). They differ only in the data visible on each day; the different input fingerprints show that the two runs did not use the same data.')}
+              {data.base.input_fingerprint === data.other.input_fingerprint
+                ? tf('）。两边选的是同一个情景，输入指纹相同，结果也相同。', '). Both sides use the same scenario, so the input fingerprints and the results are identical.')
+                : tf('），差别只在当天能看到的数据；输入指纹不同，说明两次用的不是同一份数据。',
+                  '). They differ only in the data visible on each day; the different input fingerprints show that the two runs did not use the same data.')}
             </p>
             <div className="table-scroll">
               <table className="data-table wordy">

@@ -5,7 +5,7 @@ import { ScenarioPicker } from '../components/Layout'
 import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
 import { useScenario } from '../scenario'
-import { CLASS_META, CLASS_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct } from '../meta'
+import { CLASS_META, CLASS_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct, signClass, signed } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import { useLoad } from '../useLoad'
 
@@ -125,7 +125,7 @@ function LimitRow({ label, value, ok }: { label: string; value: string; ok?: boo
   )
 }
 
-const fmtBps = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} ${tf('基点', 'bp')}`
+const fmtBps = (v: number) => `${signed(v, 1)} ${tf('基点', 'bp')}`
 
 export default function SpreadDeskPage() {
   const { theme } = usePrefs()  // 订阅语言/主题切换以触发重渲染
@@ -157,7 +157,7 @@ export default function SpreadDeskPage() {
       {error ? (
         <LoadError error={error} reload={reload} />
       ) : !data ? (
-        <div className="loading-block">{t('利差台数据加载中…')}</div>
+        <div className="loading-block" role="status">{t('利差台数据加载中…')}</div>
       ) : (
         <div className="page-grid">
           {/* 台报规则卡 */}
@@ -185,7 +185,7 @@ export default function SpreadDeskPage() {
                     <th>{t('多空腿')}</th>
                     <th>{t('近两年 Sharpe')}</th>
                     <th>{t('近两年年化')}</th>
-                    <th>{t('交易次数')}</th>
+                    <th>{t('已平仓次数')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -222,14 +222,14 @@ export default function SpreadDeskPage() {
                             {s.position === 0 ? <span style={{ color: 'var(--muted)' }}>{t('空仓')}</span> : legKeys.map((k) => {
                               const v = s.legs[k]
                               return (
-                                <span key={k} className={`mono ${v >= 0 ? 'pos' : 'neg'}`} style={{ marginRight: 10, whiteSpace: 'nowrap' }}>
+                                <span key={k} className={`mono ${signClass(v)}`} style={{ marginRight: 10, whiteSpace: 'nowrap' }}>
                                   {legName(k)} {fmtSignedPct(v, 1)}
                                 </span>
                               )
                             })}
                           </td>
                           <td className="mono">{s.trailing_2y.sharpe.toFixed(2)}</td>
-                          <td className={`mono ${s.trailing_2y.ann >= 0 ? 'pos' : 'neg'}`}>{fmtSignedPct(s.trailing_2y.ann, 1)}</td>
+                          <td className={`mono ${signClass(s.trailing_2y.ann)}`}>{fmtSignedPct(s.trailing_2y.ann, 1)}</td>
                           <td className="mono">{s.trailing_2y.trades}</td>
                         </tr>
                         {expanded && (
@@ -250,7 +250,7 @@ export default function SpreadDeskPage() {
                                           <td className="mono">{tr.opened}</td>
                                           <td className="mono">{tr.closed ?? t('持有中')}</td>
                                           <td>{t(tr.direction)}</td>
-                                          <td className={`mono ${tr.pnl_bps >= 0 ? 'pos' : 'neg'}`}>{fmtBps(tr.pnl_bps)}</td>
+                                          <td className={`mono ${signClass(tr.pnl_bps / 100)}`}>{fmtBps(tr.pnl_bps)}</td>
                                         </tr>
                                       ))}
                                     </tbody>
@@ -282,7 +282,7 @@ export default function SpreadDeskPage() {
                     formatter: (params: any) => {
                       const p = Array.isArray(params) ? params[0] : params
                       const row = [...data.scoreboard].sort((a, b) => b.sharpe - a.sharpe)[p.dataIndex]
-                      return `${t(row.name)}<br/>Sharpe ${row.sharpe.toFixed(2)} · ${tf('年化', 'Ann.')} ${row.ann_bps} ${tf('基点', 'bp')}<br/>${tf(`交易 ${row.trades} 次`, `${row.trades} trades`)} · ${t(row.state)}`
+                      return `${t(row.name)}<br/>Sharpe ${row.sharpe.toFixed(2)} · ${tf('年化', 'Ann.')} ${row.ann_bps} ${tf('基点', 'bp')}<br/>${tf(`已平仓 ${row.trades} 次`, `${row.trades} closed trades`)} · ${t(row.state)}`
                     },
                   },
                   xAxis: {
@@ -377,7 +377,6 @@ export default function SpreadDeskPage() {
               {/* a. core_guardrails */}
               <div className="app-card">
                 <h3>{t('核心风控闸门')}</h3>
-                <div className="kpi-label" style={{ marginBottom: 6 }}>{t('核心配置账本的风控结果，利差台不改变它')}</div>
                 {data.core_guardrails.map((g) => (
                   <div key={g.rule} style={{ padding: '6px 0', borderTop: '1px solid var(--line)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'baseline' }}>

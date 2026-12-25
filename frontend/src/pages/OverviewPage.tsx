@@ -6,7 +6,7 @@ import DecisionLink from '../components/DecisionLink'
 import Conclusion from '../components/Conclusion'
 import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
-import { BUCKET_META, BUCKET_ORDER, CLASS_META, CLASS_ORDER, fmtAsof, fmtDecisionId, fmtPct, fmtPp } from '../meta'
+import { BUCKET_META, BUCKET_ORDER, CLASS_META, CLASS_ORDER, fmtAsof, fmtDecisionId, fmtPct, fmtPp, triggeredRules } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import type { DecisionChecks, GuardrailAction, Scenario } from '../types'
 import { useLoad } from '../useLoad'
@@ -51,7 +51,7 @@ export default function OverviewPage() {
         <ScenarioPicker />
       </div>
 
-      {loading && <div className="loading-block">{t('正在加载总览数据…')}</div>}
+      {loading && <div className="loading-block" role="status">{t('正在加载总览数据…')}</div>}
       {error && <LoadError error={error} reload={reload} />}
 
       {data && (
@@ -110,7 +110,7 @@ function KpiRow({ data }: { data: OverviewData }) {
           )}
         </div>
         <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
-          {t('最大漂移')} {fmtPct(rebalance.max_drift, 2)} {withinBand ? '≤' : '>'} {t('免动带')} {fmtPct(rebalance.no_trade_band, 1)}
+          {t('最大漂移')} {fmtPct(rebalance.max_drift, 2)} {withinBand ? '≤' : '>'} {t('免交易带')} {fmtPct(rebalance.no_trade_band, 1)}
           {withinBand ? t('，无需交易') : t('，触发调仓')}
         </div>
       </div>
@@ -205,7 +205,7 @@ function WeightsCard({ data }: { data: OverviewData }) {
 }
 
 function ConclusionCard({ data }: { data: OverviewData }) {
-  const triggered = data.guardrail_actions.filter((g) => g.triggered)
+  const triggered = triggeredRules(data.guardrail_actions)
   return (
     <div className="app-card">
       <h3>{t('最终结论')}</h3>

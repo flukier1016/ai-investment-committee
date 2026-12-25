@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { EChartsOption, LineSeriesOption } from 'echarts'
 import { api } from '../api'
 import { savedConfig } from '../config'
-import { BUCKET_META, BUCKET_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct, type PaletteColor } from '../meta'
+import { BUCKET_META, BUCKET_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct, signClass, type PaletteColor } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import Chart from '../components/Chart'
 import DecisionLink from '../components/DecisionLink'
@@ -145,7 +145,7 @@ export default function BacktestPage() {
       </div>
 
       {error && <LoadError error={error} reload={reload} usesSavedConfig />}
-      {loading && <div className="loading-block">{t('正在逐个调仓日重放决策链，只使用各时点可见数据…')}</div>}
+      {loading && <div className="loading-block" role="status">{t('正在逐个调仓日重放决策链，只使用各时点可见数据…')}</div>}
 
       {data && (
         <div className="page-grid">
@@ -173,7 +173,7 @@ export default function BacktestPage() {
                       return (
                         <tr key={m.strategy} className={isCommittee ? 'highlight' : undefined}>
                           <td>{t(STRATEGY_ZH[m.strategy] ?? m.strategy)}</td>
-                          <td className={m.ann_return >= 0 ? 'pos' : 'neg'}>{fmtSignedPct(m.ann_return, 2)}</td>
+                          <td className={signClass(m.ann_return, 2)}>{fmtSignedPct(m.ann_return, 2)}</td>
                           <td>{fmtPct(m.ann_vol, 2)}</td>
                           <td>{m.sharpe === null || m.sharpe === undefined ? '—' : m.sharpe.toFixed(2)}</td>
                           <td>{fmtPct(m.max_drawdown, 2)}</td>
@@ -220,8 +220,8 @@ export default function BacktestPage() {
                     {(data.walk_forward?.folds ?? []).map((f: Record<string, any>) => (
                       <tr key={f.year}>
                         <td>{f.year}</td>
-                        <td className={f.committee_ann >= 0 ? 'pos' : 'neg'}>{fmtSignedPct(f.committee_ann, 2)}</td>
-                        <td className={f.bm_equal_ann >= 0 ? 'pos' : 'neg'}>{fmtSignedPct(f.bm_equal_ann, 2)}</td>
+                        <td className={signClass(f.committee_ann, 2)}>{fmtSignedPct(f.committee_ann, 2)}</td>
+                        <td className={signClass(f.bm_equal_ann, 2)}>{fmtSignedPct(f.bm_equal_ann, 2)}</td>
                         <td>{f.beats
                           ? <span className="status-ok">{t('✓ 跑赢')}</span>
                           : <span className="status-warn">{t('✗ 落后')}</span>}</td>
@@ -230,9 +230,11 @@ export default function BacktestPage() {
                   </tbody>
                 </table>
               </div>
-              {data.walk_forward?.oos_note && (
-                <p style={{ margin: '8px 0 0', fontSize: 11.5, color: 'var(--muted)' }}>{t(data.walk_forward.oos_note)}</p>
-              )}
+              <p style={{ margin: '8px 0 0', fontSize: 11.5, color: 'var(--muted)' }}>
+                {tf(`${fmtAsof(data.span.start)}到${fmtAsof(data.span.end)}，首尾两年按实际天数折成年化。`,
+                  `${fmtAsof(data.span.start)} to ${fmtAsof(data.span.end)}; the first and last years are annualized from the days they cover. `)}
+                {data.walk_forward?.oos_note && t(data.walk_forward.oos_note)}
+              </p>
             </div>
           </div>
 

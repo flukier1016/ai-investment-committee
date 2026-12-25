@@ -3,7 +3,6 @@ export const dictA: Record<string, string> = {
   // ---- 共用 ----
   '加载失败：': 'Failed to load: ',
   'Demo 演示数据 · 非投资建议': 'Demo data · Not investment advice',
-  '免动带': 'No-Trade Band',
   '免交易带': 'No-Trade Band',
   '风险预算使用率': 'Vol Budget Utilization',
   '目标波动': 'Target vol',
@@ -108,8 +107,8 @@ export const dictA: Record<string, string> = {
   '类型建议值': 'Suggested',
   '当前表单值': 'Current',
   '应用到配置': 'Apply to Config',
-  '只映射风险参数与约束，不改变任何方法的话语权':
-    'Maps only risk parameters and constraints; never changes any method\'s say',
+  '只改上限、下限和调仓频率：没碰到限制时权重不变，也不改变任何方法的话语权':
+    'Changes only limits and the rebalance frequency: weights stay the same unless a limit binds, and no method gains or loses influence',
   'Demo 演示数据 · 非投资建议 · 问卷题目来自旧版静态页；点“应用到配置”会改目标波动、回撤容忍、单资产上限、债券底仓和调仓频率，不改变任何方法的话语权':
     'Demo data · Not investment advice · Questions come from the old static page. “Apply to Config” changes target volatility, drawdown tolerance, the single-asset cap, the bond floor and the rebalance frequency, never any method\'s say',
 
@@ -148,10 +147,10 @@ export const dictA: Record<string, string> = {
   '已留痕决策数': 'Decisions stored',
   '当前决策': 'Current decision',
   '市场快照': 'Market Snapshot',
-  '现价': 'Last Px',
+  '指数水平': 'Index Level',
   '近一周': '1W Change',
   '年初至今': 'YTD',
-  '3月年化波动': '3M Ann. Vol',
+  '近三个月年化波动': '3M Ann. Vol',
 
   // ---- 日更驾驶舱 ----
   '每日重算理想权重，桶级偏离超过免交易带才触发调仓':

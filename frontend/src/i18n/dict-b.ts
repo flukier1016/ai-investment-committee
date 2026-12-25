@@ -82,7 +82,6 @@ export const dictB: Record<string, string> = {
   // ---- 周度纪要 ----
   '由本周 Decision Record 结构化生成 · 数字不经 LLM':
     "Structured from this week's Decision Record · numbers never pass through an LLM",
-  '导出 Markdown': 'Export Markdown',
   '周度纪要加载中…': 'Loading weekly brief…',
   '周报周次': 'Week Of',
   '决策批次': 'Decision Batch',
@@ -93,7 +92,7 @@ export const dictB: Record<string, string> = {
   '7 桶战略权重 · 四大类等风险贡献后投影到约束内': '7-bucket strategic weights · equal risk contribution across four classes, then projected onto the limits',
   '战术偏离（Black-Litterman Model 融合）': 'Tactical Tilts (Black-Litterman Model Fusion)',
   '本周无战术偏离': 'No tactical tilts this week',
-  '相对战略底仓的偏离 · 红正绿负': 'Tilts vs strategic base · red positive, green negative',
+  '相对战略底仓的偏离 · 红正绿负 · 接近底仓的桶不列': 'Tilts vs strategic base · red positive, green negative · buckets near the base are left out',
   '目标权重与变化': 'Target Weights & Changes',
   '与上周相比的主要变化': 'Key changes vs last week',
   '本周目标权重基本稳定': 'Target weights broadly stable this week',
@@ -113,7 +112,7 @@ export const dictB: Record<string, string> = {
   '多空腿': 'Long/Short Legs',
   '近两年 Sharpe': '2Y Sharpe',
   '近两年年化': '2Y Annualized',
-  '交易次数': 'Trades',
+  '已平仓次数': 'Closed Trades',
   '近期交易': 'Recent Trades',
   '近两年无成交记录': 'No trades in the past two years',
   '持有中': 'Open',

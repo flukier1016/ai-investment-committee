@@ -6,7 +6,7 @@ import { ScenarioPicker } from '../components/Layout'
 import Chart from '../components/Chart'
 import DecisionLink from '../components/DecisionLink'
 import LoadError from '../components/LoadError'
-import { BUCKET_META, BUCKET_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct } from '../meta'
+import { BUCKET_META, BUCKET_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct, signClass } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
 import type { AssetOption } from '../types'
 import { useLoad } from '../useLoad'
@@ -220,7 +220,7 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetO
                       </td>
                       <td style={{ textAlign: 'right' }}>{fmtPct(row.ideal, 2)}</td>
                       <td style={{ textAlign: 'right' }}>{fmtPct(row.held, 2)}</td>
-                      <td style={{ textAlign: 'right' }} className={row.diff >= 0 ? 'pos' : 'neg'}>
+                      <td style={{ textAlign: 'right' }} className={signClass(row.diff, 2)}>
                         {fmtSignedPct(row.diff, 2)}
                       </td>
                     </tr>
@@ -312,7 +312,7 @@ export default function DailyPage() {
         : listError
           ? <LoadError error={listError} reload={reloadList} />
         : !data || assets.length === 0
-          ? <div className="loading-block">{t('正在加载日更驾驶舱数据…')}</div>
+          ? <div className="loading-block" role="status">{t('正在加载日更驾驶舱数据…')}</div>
           : <DailyBody data={data} assets={assets} />}
 
       <div className="demo-banner">

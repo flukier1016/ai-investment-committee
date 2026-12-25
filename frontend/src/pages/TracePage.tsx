@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { savedConfig } from '../config'
-import { BUCKET_META, CLASS_META, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtPp, signColor } from '../meta'
+import { BUCKET_META, CLASS_META, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtPp, signColor, triggeredRules } from '../meta'
 import { useScenario } from '../scenario'
 import { t, tf, usePrefs } from '../prefs'
 import { ScenarioPicker } from '../components/Layout'
@@ -141,7 +141,7 @@ export default function TracePage() {
     return (
       <>
         {header}
-        <div className="loading-block">{tf('正在执行完整计算链路并加载决策追踪数据包…', 'Running the full pipeline and loading the decision trace bundle…')}</div>
+        <div className="loading-block" role="status">{tf('正在执行完整计算链路并加载决策追踪数据包…', 'Running the full pipeline and loading the decision trace bundle…')}</div>
       </>
     )
   }
@@ -199,7 +199,7 @@ export default function TracePage() {
   const classPrior = bundle.prior.class_weights
   const closureOk = Math.abs(bundle.checks.weight_sum_assets - 1) < 1e-6 && Math.abs(bundle.checks.weight_sum_buckets - 1) < 1e-6
   const attributionOk = bundle.checks.attribution_closure
-  const triggered = bundle.guardrail_actions.filter((a) => a.triggered)
+  const triggered = triggeredRules(bundle.guardrail_actions)
   const tacticalMethods = ['tsmom', 'clock', 'erp']
 
   const classBar = (weights: Record<string, number>) => (
@@ -752,7 +752,7 @@ export default function TracePage() {
       </section>
 
       <EngineTextNote />
-      <p className="footnote">{t('Demo 演示数据 · 所有数字由后端确定性代码从数据快照计算，前端只读展示 · 非投资建议')}</p>
+      <p className="footnote">{t('Demo 演示数据 · 所有数字由后端确定性代码从数据快照计算，前端只读展示；显示时四舍五入，相加可能差末位 · 非投资建议')}</p>
 
       {/* ===== 血缘抽屉 ===== */}
       <Dialog open={drawer !== null} modal={window.innerWidth <= 760} className="drawer" label={`${drawer?.kind} · ${drawer?.title}`} onClose={closeAll}>
@@ -937,10 +937,11 @@ function SignalCard({ signal, bucketById, selected, onOpen }: {
 }) {
   const method = METHOD_INFO[signal.method]
   const valueLabel = (key: string) => t(SIGNAL_VALUE_LABELS[key] ?? bucketById[key]?.label ?? key)
+  const isReading = (key: string) => signal.view_type === 'risk_budget' || ['probability', 'percentile', 'gap'].includes(key)
   const valueText = (key: string, value: number | string): string => {
     if (key === 'regime') return t(String(value))
     if (typeof value !== 'number') return String(value)
-    if (signal.view_type === 'risk_budget' || ['probability', 'percentile', 'gap'].includes(key)) return fmtPct(value)
+    if (isReading(key)) return fmtPct(value)
     if (value === 1) return t('看多')
     if (value === -1) return t('看空')
     if (value === 0) return t('中性')
@@ -965,10 +966,9 @@ function SignalCard({ signal, bucketById, selected, onOpen }: {
         </div>
       </div>
       <div className="chips">
-        {Object.entries(signal.values).map(([key, value]) => {
-          let cls = 'neutral'
-          if (typeof value === 'number' && value > 0) cls = 'up'
-          if (typeof value === 'number' && value < 0) cls = 'down'
+        {Object.entries(signal.values).filter(([key]) => !(signal.abstain ?? []).includes(key)).map(([key, value]) => {
+          // 看多看空才分红绿；权重、概率、分位、股债利差只是读数
+          const cls = isReading(key) || typeof value !== 'number' || value === 0 ? 'neutral' : value > 0 ? 'up' : 'down'
           return <span key={key} className={`chip ${cls}`}>{valueLabel(key)} {valueText(key, value)}</span>
         })}
         {(signal.abstain ?? []).map((bid) => (
@@ -1064,10 +1064,10 @@ function WideMatrix({ bundle, assetOrder, assetById, bucketById, viewMethodId, o
       <table className="wide-matrix">
         <thead>
           <tr>
-            <th className="matrix-row-label" rowSpan={2}>{t('观点 / 资产')}</th>
+            <th scope="col" className="matrix-row-label" rowSpan={2}>{t('观点 / 资产')}</th>
             {bundle.display_buckets.map((b) => {
               const count = bundle.assets.filter((a) => a.bucket === b.id).length
-              return <th key={b.id} className="matrix-bucket-head" colSpan={count} style={{ ['--asset-color' as string]: b.color }}>{t(b.label)} · {count}</th>
+              return <th key={b.id} scope="colgroup" className="matrix-bucket-head" colSpan={count} style={{ ['--asset-color' as string]: b.color }}>{t(b.label)} · {count}</th>
             })}
           </tr>
           <tr>
@@ -1075,7 +1075,7 @@ function WideMatrix({ bundle, assetOrder, assetById, bucketById, viewMethodId, o
               const asset = assetById[aid]
               const bucket = bucketById[asset.bucket]
               return (
-                <th key={aid} className="matrix-asset-head" title={t(asset.name)} style={{ ['--asset-color' as string]: bucket.color }}>
+                <th key={aid} scope="col" className="matrix-asset-head" title={t(asset.name)} style={{ ['--asset-color' as string]: bucket.color }}>
                   <span className="matrix-asset-name">{t(asset.short_name)}</span>
                   <span className="matrix-asset-code">{asset.code}</span>
                   <span className="matrix-asset-category">{t(bucket.label)}</span>
@@ -1087,12 +1087,12 @@ function WideMatrix({ bundle, assetOrder, assetById, bucketById, viewMethodId, o
         <tbody>
           {bundle.bl_inputs.views.map((view) => (
             <tr key={view.view_id}>
-              <td className="matrix-row-label">
+              <th scope="row" className="matrix-row-label">
                 <MethodBadge methodId={viewMethodId(view)} compact />
                 <div style={{ marginTop: 5 }}><b>{t(view.label)}</b></div>
                 <div className="sid">{view.view_id}</div>
                 <button className="matrix-trace-link" type="button" onClick={() => onTraceRow(view.view_id)}>{t('查看本行计算')}</button>
-              </td>
+              </th>
               {assetOrder.map((aid) => {
                 const value = view.P[aid] ?? 0
                 return (
@@ -1138,9 +1138,10 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
   const rejectedViews = views.filter((v) => v.lambda === 0 && v.lambda_raw !== 0)
   const piValues = Object.values(bundle.prior.pi_buckets)
   const confValues = views.map((v) => v.confidence)
+  // 一买一卖只算一次：各桶风控段有正有负，合计为零
   const guardrailShift = Object.values(bundle.attribution)
-    .reduce((s, parts) => s + Math.abs(parts.guardrail ?? 0), 0)
-  const triggeredRules = bundle.guardrail_actions.filter((a) => a.triggered)
+    .reduce((s, parts) => s + Math.abs(parts.guardrail ?? 0) / 2, 0)
+  const triggered = triggeredRules(bundle.guardrail_actions)
   const methodCount = (m: string) => views.filter((v) => viewMethodId(v) === m).length
   const lamScale = Math.max(maxTilt, ...views.map((v) => Math.abs(v.lambda)), 1e-6)
 
@@ -1162,8 +1163,8 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
     {
       no: tf('叁', '3'), stage: t('合议'), color: 'var(--bl)',
       title: t('Black-Litterman Model 贝叶斯融合'),
-      body: t('观点与先验按不确定性加权融合，单观点推力上限和方向纪律放进同一次求解；置信度越低，观点对后验收益与权重推力的话语权越小。'),
-      formula: 'λ = (τ/δ)(PτΣPᵀ+Ω)⁻¹(Q−Pπ) · μ = π + δΣPᵀλ',
+      body: t('观点与先验按不确定性加权融合。λ₀ 是两条界限都不设时的解，λ 是单观点推力上限和方向纪律之内的解；置信度越低，话语权越小。'),
+      formula: 'λ₀ = (τ/δ)(PτΣPᵀ+Ω)⁻¹(Q−Pπ) · μ = π + δΣPᵀλ',
       live: <>τ = <b>{tau}</b> · {t('采纳')} <b>{adopted.length}</b> · {t('触及上限')} <b>{cappedViews.length}</b> · {t('未采纳')} <b>{rejectedViews.length}</b></>,
     },
     {
@@ -1171,7 +1172,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
       title: t('推力合成与风控投影'),
       body: t('每条观点按推力 λ 加到底仓上，所需资金按底仓比例由全部资产分摊，再投影进禁止做空、单资产上限、波动预算与闭合约束。'),
       formula: 'w_target = Project(w_prior + Σλ_k(P_k − ΣP_k·w_prior))',
-      live: <>{t('单观点推力上限')} ±<b>{fmtPct(maxTilt)}</b> · {t('触发规则')} <b>{triggeredRules.length}</b>{tf(' 条', '')} · {t('风控段合计')}<b>{fmtPp(guardrailShift)}</b></>,
+      live: <>{t('单观点推力上限')} ±<b>{fmtPct(maxTilt)}</b> · {t('触发规则')} <b>{triggered.length}</b>{tf(' 条', '')} · {t('风控挪动权重（单边）')} <b>{fmtPct(guardrailShift)}</b></>,
     },
   ]
 
@@ -1217,7 +1218,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
           const impacted = viewBucketIds(view)
           const funding = bundle.display_buckets.filter((b) => !impacted.includes(b.id))
             .reduce((s, b) => s + contribution(b.id, view.view_id), 0)
-          const sourceInputs = (signal?.inputs ?? []).map((i) => `${i.data_id} · ${i.asof} · ${i.content_hash ?? i.hash}`).join('；')
+          const sourceInputs = (signal?.inputs ?? []).map((i) => `${i.data_id} · ${i.asof} · ${i.content_hash ?? i.hash}`).join(tf('；', '; '))
           return (
             <article key={view.view_id} id={`trace-${view.view_id}`}
               className={`trace-view-card ${view.view_id === focusViewId ? 'focused' : ''}`}
@@ -1293,10 +1294,10 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                       background: view.lambda >= 0 ? 'var(--red)' : 'var(--green)',
                     }}></span>
                   </span>
-                  <code>λ = {fmtPp(view.lambda)}{view.lambda !== view.lambda_raw ? tf(`（He-Litterman 原始 λ = ${fmtPp(view.lambda_raw)}）`, ` (raw He-Litterman λ = ${fmtPp(view.lambda_raw)})`) : ''}</code>
+                  <code>λ = {fmtPp(view.lambda)}{view.lambda !== view.lambda_raw ? tf(`（两条界限都不设时 λ₀ = ${fmtPp(view.lambda_raw)}）`, ` (without either limit, λ₀ = ${fmtPp(view.lambda_raw)})`) : ''}</code>
                   {rejected && <span className="small">{t('采纳其他议案后，后验收益已达到或越过它的目标，按方向纪律未采纳')}</span>}
                   {capped && <span className="small">{t('已到单观点推力上限，等于把置信度调低到刚好用满上限')}</span>}
-                  {!rejected && !capped && view.lambda !== view.lambda_raw && <span className="small">{t('其他议案碰到上限后一起重解，λ 与原始值不同')}</span>}
+                  {!rejected && !capped && view.lambda !== view.lambda_raw && <span className="small">{t('其他议案碰到上限或未被采纳后一起重解，λ 与 λ₀ 不同')}</span>}
                 </span>
               </div>
 

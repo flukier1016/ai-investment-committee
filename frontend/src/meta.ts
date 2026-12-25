@@ -27,13 +27,14 @@ export const CLASS_META: Record<string, { label: string; color: string }> = {
   cash: { label: '现金', color: 'var(--cash)' },
 }
 
+/** 越了界的规则。“风控投影”一行说的是这些规则触发之后做了什么，不算又一条规则。 */
+export const triggeredRules = <A extends { rule: string; triggered: boolean }>(actions: A[]) =>
+  actions.filter((a) => a.triggered && a.rule !== 'projection')
+
 export const BUCKET_ORDER = ['cn_equity', 'foreign_equity', 'cn_bond', 'foreign_bond', 'commodity', 'fx', 'cash']
 export const CLASS_ORDER = ['equity', 'bond', 'commodity', 'fx', 'cash']
 
 export const LAYER_ZH: Record<string, string> = { strategic: '战略底仓', tactical: '战术偏离', integration: '整合' }
-export const VIEW_TYPE_ZH: Record<string, string> = {
-  risk_budget: '风险预算', direction: '趋势方向', regime: '宏观象限', percentile: '估值分位', abstain: '弃权',
-}
 
 // ECharts 画在 canvas 上，读不到 CSS 变量：这里镜像 styles/mock.css 两套主题的同名变量。
 // e2e/chart-palette.spec.ts 逐个核对，只改一边会失败。
@@ -66,16 +67,15 @@ export const fmtPct = (v: number | null | undefined, digits = 1): string =>
   v === null || v === undefined || Number.isNaN(v) ? '—' : `${(v * 100).toFixed(digits)}%`
 
 /** 先取整再定正负号：-0.0004 取一位小数是 0.0，既不写 -0.0 也不写 +0.0。 */
-const signed = (v: number, digits: number): string => {
+export const signed = (v: number, digits: number): string => {
   const rounded = Number(v.toFixed(digits))
   return `${rounded > 0 ? '+' : rounded < 0 ? '-' : ''}${Math.abs(rounded).toFixed(digits)}`
 }
 
-/** 红正绿负；按显示的小数位取整后是零就用中性色，免得没采纳的观点看着像在加仓。 */
-export const signColor = (v: number, digits = 1): string => {
-  const rounded = Number((v * 100).toFixed(digits))
-  return rounded > 0 ? 'var(--red)' : rounded < 0 ? 'var(--green)' : 'var(--muted)'
-}
+/** 红正绿负；按显示的小数位取整后是零就用中性色，免得 0.00% 看着像在涨。v 是小数，digits 是百分数的位数。 */
+const shownSign = (v: number, digits: number) => Math.sign(Number((v * 100).toFixed(digits)))
+export const signColor = (v: number, digits = 1) => ['var(--green)', 'var(--muted)', 'var(--red)'][shownSign(v, digits) + 1]
+export const signClass = (v: number, digits = 1) => ['neg', '', 'pos'][shownSign(v, digits) + 1]
 
 export const fmtPp = (v: number, digits = 1): string => `${signed(v * 100, digits)}${tf('个百分点', 'pp')}`
 

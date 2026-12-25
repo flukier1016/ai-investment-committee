@@ -53,6 +53,11 @@
   验收：`frontend/e2e/navigation.spec.ts::结果卡只属于算它的那个情景，链接打开的就是那一份`、
   `frontend/e2e/navigation.spec.ts::协方差窗口比历史长时，结果里说明没有取满`。
 
+- **界面上的说法和数字对得上**：0.00% 不再标成上涨的红色；明细资产展开后整张可见；“风控段合计”改为单边挪动的
+  权重，原先一买一卖各算一次；“交易次数”改为“已平仓次数”；调仓日的“最大偏离”注明是调仓前的。
+  验收：`frontend/e2e/layout-contrast.spec.ts::涨跌幅按显示的位数是零，就不标红绿`、
+  `frontend/e2e/layout-contrast.spec.ts::明细表展开后整张都看得到，不用在小框里滚`。
+
 - **周末的决策不再倒回周五买入**：宏观数据常在周末公布，用它做的决策在结果账本里却从上周五收盘起算
   收益；现在按下一个交易日的收盘建仓。持有期内的行情后来修订了，已解算的结果也跟着重算。
   验收：`tests/backend/test_outcomes_committee.py::test_weekend_decision_is_bought_at_the_next_close`、
