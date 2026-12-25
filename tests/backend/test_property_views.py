@@ -18,8 +18,8 @@ from app.domain.black_litterman import run_bl
 from app.domain.covariance import shrunk_covariance
 from app.domain.market_data import MarketSlice, load_slice
 from app.domain.pipeline import run_decision
-from app.domain.signals import clock_signal, erp_signal, tsmom_signal
-from app.domain.views import CONFIDENCE_BOUNDS, Q_CAP
+from app.domain.signals import TSMOM_SCORE_CAP, clock_signal, erp_signal, tsmom_signal
+from app.domain.views import CLOCK_Q_SCALE, CONFIDENCE_BOUNDS, ERP_Q_SCALE, Q_CAP, TSMOM_Q_SCALE
 from app.schemas.config import AllocationConfig
 from app.schemas.decision import View
 
@@ -59,6 +59,20 @@ def test_q_text_states_the_raw_tilt_and_whether_it_was_capped(replay):
         # 文字里的乘式代进去，等于截断前倾斜（分位、概率、动量均按显示精度，容差取 2%）
         formula = text.split("信号倾斜 = ")[1].split(f" = {view['tilt_raw']:+.3%}")[0]
         assert _evaluate(formula) == pytest.approx(view["tilt_raw"], rel=0.02, abs=2e-5), text
+
+
+def test_signal_strength_is_the_share_of_the_tilt_limit_its_view_uses(replay):
+    """信号卡片的强度和观点的倾斜是同一件事，两边各定各的口径，读的人就对不上。"""
+    record, *_ = replay
+    limits = {"tsmom": lambda bucket: TSMOM_SCORE_CAP * TSMOM_Q_SCALE,
+              "clock": lambda bucket: CLOCK_Q_SCALE[bucket], "erp": lambda bucket: ERP_Q_SCALE}
+    for view in record.bl_inputs["views"]:
+        signal = record.signals_by_id[view["source_signal_ids"][0]]
+        bucket = view["view_id"].removeprefix(f"view_{signal.method}_")
+        strength = signal.strength.get(bucket, signal.strength.get("cn_equity_vs_cn_bond"))
+        limit = limits[signal.method](bucket)
+        assert 0 <= strength <= 1
+        assert abs(view["tilt_raw"]) == pytest.approx(strength * limit, abs=6e-4 * limit), view["view_id"]
 
 
 def _evaluate(formula: str) -> float:

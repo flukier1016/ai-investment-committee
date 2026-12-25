@@ -50,7 +50,8 @@ def test_requests_that_compute_nothing_do_not_use_up_the_allowance(monkeypatch):
         assert client.post("/api/__probe__", json={}, headers=away).status_code in {404, 405}
         assert client.post(RUN, json={"config": {"principal": -1}}, headers=away).status_code == 422
         assert client.post(RUN, json={"scenario_id": "nope"}, headers=away).status_code == 404
-        assert client.post(RUN, json={"asof": "2099-01-01"}, headers=away).status_code == 400
+        for impossible_date in ("2099-01-01", "2020-03-02", "1999-12-31"):
+            assert client.post(RUN, json={"asof": impossible_date}, headers=away).status_code == 400
     assert client.post(RUN, json={}).status_code == 200
     refused = client.post(RUN, json={}, headers={"X-Real-IP": "203.0.113.9"})
     assert refused.status_code == 429 and "全站" in refused.json()["detail"]

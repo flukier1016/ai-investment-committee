@@ -35,12 +35,12 @@ export const dictData: Record<string, string> = {
   ...assetNames,
 
   // ---- 情景说明（scenarios.json）----
-  '最近公布的 5 月 PMI 为 53.4，CPI 同比降到 2.74%，时钟判为复苏。动量和时钟都看多中国股票，股债利差却处在三年低位，提示股票偏贵。适合看方法之间意见相左时，分歧怎样折算成权重。':
-    'The latest published figures, for May, are PMI 53.4 and CPI down to 2.74%; the clock reads recovery. Momentum and the clock both favor China equity, while the equity risk premium sits at a three-year low and says stocks are expensive. Shows how disagreement between methods turns into weights.',
-  '最近公布的 9 月 PMI 为 47.8，CPI 同比升到 6.36%，时钟判为滞胀。中外股票动量向下、商品向上，股债利差却处在三年高位，提示股票便宜。适合检验行情恶劣时各方法的方向。':
-    'The latest published figures, for September, are PMI 47.8 and CPI up to 6.36%; the clock reads stagflation. Momentum is down for equities and up for commodities, while the equity risk premium sits at a three-year high and says stocks are cheap. Tests where each method points in a bad market.',
-  '最近公布的 5 月 PMI 为 52.3，CPI 同比升到 3.30%，时钟判为过热。时钟看多商品、看空中国债券，动量的方向正好相反。适合看两种方法相互抵消时的结果。':
-    'The latest published figures, for May, are PMI 52.3 and CPI up to 3.30%; the clock reads overheat. The clock favors commodities over China bonds and momentum says the exact opposite. Shows what happens when two methods cancel out.',
+  '最近公布的 5 月 PMI 为 53.4，CPI 同比降到 2.74%，落在复苏象限。价格趋势和宏观象限都看多中国股票，股债利差却接近三年低位，提示股票偏贵。适合看方法之间意见相左时，分歧怎样折算成权重。':
+    'The latest published figures, for May, are PMI 53.4 and CPI down to 2.74%; in the recovery quadrant. Price trends and the macro quadrant both favor China equity, while the equity risk premium sits near a three-year low and says stocks are expensive. Shows how disagreement between methods turns into weights.',
+  '最近公布的 9 月 PMI 为 47.8，CPI 同比升到 6.36%，落在滞胀象限。中外股票趋势向下、商品向上，股债利差却接近三年高位，提示股票便宜。适合检验行情恶劣时各方法的方向。':
+    'The latest published figures, for September, are PMI 47.8 and CPI up to 6.36%; in the stagflation quadrant. Trends point down for equities and up for commodities, while the equity risk premium sits near a three-year high and says stocks are cheap. Tests where each method points in a bad market.',
+  '最近公布的 5 月 PMI 为 52.3，CPI 同比升到 3.30%，落在过热象限。宏观象限看多商品、看空中国债券，价格趋势的方向正好相反。适合看两种方法相互抵消时的结果。':
+    'The latest published figures, for May, are PMI 52.3 and CPI up to 3.30%; in the overheat quadrant. The macro quadrant favors commodities over China bonds and price trends say the exact opposite. Shows what happens when two methods cancel out.',
 
   // ---- 性格问卷（personality_quiz.json）----
   '组合单月下跌8%，你的第一反应更接近？': 'Your portfolio falls 8% in one month. What is your first reaction?',

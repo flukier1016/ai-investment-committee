@@ -32,7 +32,8 @@ METHOD_NAMES = {
     "erp": "Equity Risk Premium",
 }
 
-# 象限 → 桶级 tilt（经典投资时钟：衰退→债、复苏→股、过热→商品、滞胀→防御）。
+# 象限 → 桶级 tilt（复苏→股票和商品，过热→商品，滞胀→商品、低配中国股债，衰退→债）。
+# V3 让滞胀期轮动到现金；这里没有现金观点，所以只压低股债。
 # 现金不进入 BL 观点：零波动资产的收益观点在 BL 中退化为硬约束，
 # 现金缓冲由战略底仓（cash_floor）与风控预算表达。
 REGIME_TILTS = {
@@ -92,6 +93,14 @@ def risk_parity_signal(slice_: MarketSlice, config: AllocationConfig, sigma: np.
     return signal, weights, detail
 
 
+TSMOM_SCORE_CAP = 2.0  # 桶内动量均值超过它，观点倾斜不再变大
+
+
+def clock_strength(probability: float) -> float:
+    """胜出象限的概率比四象限均匀概率 25% 高出多少，换算到 0 到 1。"""
+    return max(probability - 0.25, 0.0) / 0.75
+
+
 def tsmom_confidence(mean_score: float) -> float:
     """一个桶的动量观点置信度：趋势越强越高，封顶 75%。信号卡片和 Ω 用同一个数。"""
     return min(0.75, 0.50 + 0.10 * abs(mean_score))
@@ -118,7 +127,8 @@ def tsmom_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedS
     threshold = 0.25
     directions = {b: (1 if s >= threshold else -1 if s <= -threshold else 0)
                   for b, s in bucket_scores.items()}
-    strength = {b: round(min(abs(s), 3.0) / 3.0, 3) for b, s in bucket_scores.items()}
+    strength = {b: round(min(abs(s), TSMOM_SCORE_CAP) / TSMOM_SCORE_CAP, 3)
+                for b, s in bucket_scores.items()}
     active = [b for b, d in directions.items() if d != 0]
     # 每个桶各有一条观点和自己的置信度，卡片显示它们的平均
     conf = float(np.mean([tsmom_confidence(bucket_scores[b]) for b in active])) if active else 0.0
@@ -175,7 +185,7 @@ def clock_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedS
         layer="tactical", view_type="regime",
         asof=slice_.asof.isoformat(),
         values=values,
-        strength={k: round(prob, 3) for k in tilts},
+        strength={k: round(clock_strength(prob), 3) for k in tilts},
         confidence=round(prob, 2), horizon_days=90,
         rationale=f"最新可见 PMI={pmi[-1]:.1f}、CPI同比={cpi[-1]:.2f}%（{latest_month}，按发布日过滤），"
                   f"增长轴 {growth_axis:+.2f}、通胀轴 {inflation_axis:+.2f} → {REGIME_ZH[regime]}象限概率 {prob:.0%}。",
@@ -219,7 +229,7 @@ def erp_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedSig
         asof=slice_.asof.isoformat(),
         values={"cn_equity_vs_cn_bond": direction, "percentile": round(pct, 2),
                 "gap": round(current, 4)},
-        strength={"cn_equity_vs_cn_bond": round(abs(pct - 0.5) * 2, 3)},
+        strength={"cn_equity_vs_cn_bond": round(abs(round(pct, 2) - 0.5) * 2, 3)},
         confidence=conf, horizon_days=120,
         rationale=f"股债利差 {current:.2%}，处于近 {len(gap)} 个交易日的 {pct:.0%} 分位"
                   f"{'（可见历史不足三年）' if len(gap) < window else ''}。{stance}。"

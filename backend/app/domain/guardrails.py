@@ -98,10 +98,46 @@ def project(w_target: np.ndarray, sigma: np.ndarray, asset_order: list[str],
         break
     if status not in ("optimal", "optimal_inaccurate") or w.value is None:
         raise InfeasibleConstraintsError(
-            f"风控约束集不可行或求解失败（status={status}）："
-            "请检查单资产上限×资产数 ≥ 债券底仓、债券底仓 + 现金下限 ≤ 100% 等约束是否自洽")
+            f"风控约束集无解（status={status}）：{_why_infeasible(w, limits, sigma, asset_order, config)}")
     w_proj = np.maximum(np.asarray(w.value).flatten(), 0.0)
     return w_proj / w_proj.sum()
+
+
+def _why_infeasible(w: cp.Variable, limits: list, sigma: np.ndarray, asset_order: list[str],
+                    config: AllocationConfig) -> str:
+    """指出是哪一条约束凑不齐。
+
+    上下限是分组嵌套的：每组下限不超过上限、下限合计不超过 100%、上限合计不低于 100%，
+    四条都满足就一定配得出来；还无解，就是目标波动率低于能做到的最低波动。
+    """
+    caps, groups = asset_caps(asset_order, config), _group_members(asset_order)
+    bond, equity, cn = groups["bond"], groups["equity"], groups["cn_equity"]
+    cash = asset_order.index("cash")
+    room = {"bond": caps[bond].sum(), "cash": caps[cash]}
+    if room["bond"] < config.bond_floor - TOL:
+        return (f"{len(bond)} 只债券按各自上限最多配到 {pct_label(room['bond'])}，"
+                f"低于债券底仓 {pct_label(config.bond_floor)}")
+    if room["cash"] < config.cash_floor - TOL:
+        return f"现金的敞口上限 {pct_label(room['cash'])} 低于现金下限 {pct_label(config.cash_floor)}"
+    if config.bond_floor + config.cash_floor > 1 + TOL:
+        return (f"债券底仓 {pct_label(config.bond_floor)} 加现金下限 "
+                f"{pct_label(config.cash_floor)} 超过 100%")
+    foreign = [i for i in equity if i not in cn]
+    others = [i for i in range(len(asset_order)) if i not in equity]
+    total = caps[others].sum() + min(
+        config.equity_class_cap, min(config.cn_equity_cap, caps[cn].sum()) + caps[foreign].sum())
+    if total < 1 - TOL:
+        return f"各项上限合计只有 {pct_label(total)}，配不满 100%"
+    calmest = cp.Problem(cp.Minimize(cp.quad_form(w, cp.psd_wrap(sigma / config.target_vol ** 2))), limits)
+    try:
+        calmest.solve(solver=cp.CLARABEL)
+    except cp.SolverError:
+        return "求解器没有收敛，请放宽约束再试"
+    lowest = config.target_vol * float(np.sqrt(max(calmest.value or 0.0, 0.0)))
+    if lowest > config.target_vol:
+        return (f"满足其余约束时波动率最低也有 {pct_label(lowest)}，"
+                f"高于目标波动率 {pct_label(config.target_vol)}")
+    return "求解器没有收敛，请放宽约束再试"
 
 
 def _group_members(asset_order: list[str]) -> dict[str, list[int]]:

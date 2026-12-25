@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_valid
 from ..domain import universe
 from ..domain.backtest import run_backtest
 from ..domain.daily import run_daily
-from ..domain.market_data import _prices, load_slice, trading_dates
+from ..domain.market_data import _prices, load_slice, trading_dates, visible_prices
 from ..domain.pipeline import config_digest, run_decision_cached
 from ..domain.spread_desk import desk_report
 from ..domain.versioning import result_cache_key
@@ -172,6 +172,7 @@ def run(req: RunRequest, request: Request) -> dict:
     asof = req.asof or scenario["asof"]
     if pd.Timestamp(asof) > trading_dates()[-1]:
         raise HTTPException(400, "as-of 超出数据范围")
+    visible_prices(asof)  # 太早的日期算不了，不占计算名额
     charge(request)
     record = run_decision_cached(req.scenario_id, asof, config)
     # 不可变记录已存在时，以落库版本为准；避免 schema 演进后
@@ -299,7 +300,7 @@ def cockpit(scenario_id: str = "recovery_2026") -> dict:
             "attribution": record.checks["attribution_closure"],
         },
         "events": _events(scenario["asof"]),
-        "events_note": "事件带来自旧静态页迁移 fixture，仅演示",
+        "events_note": "演示日历来自旧版静态页；引擎用的 PMI 和 CPI 按次月 10 日公布计",
         "system_health": {"engine": "ok", "store": "ok",
                           "decisions_stored": store.count()},
     }

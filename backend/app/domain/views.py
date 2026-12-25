@@ -18,7 +18,7 @@ from ..schemas.config import AllocationConfig
 from ..schemas.decision import TracedSignal, View
 from . import universe
 from .labels import BUCKET_ZH
-from .signals import tsmom_confidence
+from .signals import TSMOM_SCORE_CAP, clock_strength, tsmom_confidence
 
 # Q 校准尺度（年化观点收益 / 单位信号分数），Demo 校准值并写入推导
 TSMOM_Q_SCALE = 0.005
@@ -114,7 +114,7 @@ def build_views(signals: dict[str, TracedSignal], tsmom_detail: dict,
             aligned = {a: max(scores.get(a, 0.0) * direction, 0.0) for a in universe.assets_in_bucket(b)}
             P = {a: w for a, w in _leg(aligned).items() if w > 0}
             mean_score = tsmom_detail["bucket_scores"][b]
-            q = float(np.clip(mean_score, -2.0, 2.0)) * TSMOM_Q_SCALE
+            q = float(np.clip(mean_score, -TSMOM_SCORE_CAP, TSMOM_SCORE_CAP)) * TSMOM_Q_SCALE
             conf = tsmom_confidence(mean_score)
             zh = BUCKET_ZH[b]
             trend = "转强" if direction > 0 else "偏弱"
@@ -123,21 +123,21 @@ def build_views(signals: dict[str, TracedSignal], tsmom_detail: dict,
                 f"{zh}桶内 {len(aligned)} 项资产中 {len(P)} 项的 12-1 动量与观点同向，"
                 f"按动量/60日波动率归一为 {_fmt_leg(P)}。",
                 q,
-                f"桶内标准化动量均值 {mean_score:+.3f}（截断 ±2）× 收益尺度 {TSMOM_Q_SCALE:.2%}",
+                f"桶内标准化动量均值 {mean_score:+.3f}（截断 ±{TSMOM_SCORE_CAP:g}）"
+                f"× 收益尺度 {TSMOM_Q_SCALE:.2%}",
                 conf,
                 f"min(75%, 50% + 10% × |动量均值 {mean_score:+.3f}|) = {conf:.2%}",
                 f"{zh} 12-1 动量{trend} → {'超配' if direction > 0 else '低配'}",
             )
 
     # ---- Merrill Lynch Investment Clock：每个非零 tilt 的桶一条绝对观点 ----
-    # 观点强度锚定四象限均匀先验 0.25（而非二元阈值 0.5）：
-    # strength = (prob − 0.25) / 0.75 ∈ [0,1]，方向永远与象限 tilt 一致；
-    # 若用 (prob − 0.5)，四类 softmax 下胜出概率常低于 50%，观点会反向进入 BL。
+    # 观点强度以四象限均匀概率 25% 为零点（见 clock_strength），方向永远与象限 tilt 一致；
+    # 若以 50% 为零点，胜出概率低于 50% 时（四类 softmax 下会出现）观点会反向进入 BL。
     ck = signals.get("clock")
     if ck is not None and ck.view_type != "abstain":
         prob = float(ck.values.get("probability", 0.5))
         regime_zh = ck.values.get("regime", "")
-        strength = max(prob - 0.25, 0.0) / 0.75
+        strength = clock_strength(prob)
         for b, tilt in ck.values.items():
             if b in ("regime", "probability", "cash") or not isinstance(tilt, (int, float)) or tilt == 0:
                 continue

@@ -36,7 +36,8 @@ class TracedSignal(BaseModel):
     view_type: ViewType
     asof: str
     values: dict[str, Any]
-    strength: dict[str, float] = Field(default_factory=dict)
+    strength: dict[str, float] = Field(
+        default_factory=dict, description="观点倾斜占该方法倾斜上限的比例，0 到 1；先验没有")
     confidence: float = Field(description="0 到 1，映射成观点的 Ω；战略底仓是先验，固定为 1，不参与计算")
     horizon_days: int = 60
     rationale: str

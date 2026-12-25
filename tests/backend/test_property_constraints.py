@@ -112,6 +112,26 @@ def test_cash_floor_is_a_limit_not_just_a_starting_point(scenario):
             cash_floor=0.50, bond_floor=0.60, single_asset_cap=0.20))
 
 
+@pytest.mark.parametrize("settings, reason, relaxed", [
+    ({"single_asset_cap": 0.03}, "5 只债券按各自上限最多配到 15%，低于债券底仓 20%",
+     {"single_asset_cap": 0.04}),
+    ({"risk_caps_wan": {"cash": 100}}, "现金的敞口上限 2% 低于现金下限 5%",
+     {"risk_caps_wan": {"cash": 250}}),
+    ({"bond_floor": 0.6, "cash_floor": 0.45, "single_asset_cap": 0.5},
+     "债券底仓 60% 加现金下限 45% 超过 100%", {"cash_floor": 0.4}),
+    ({"risk_caps_wan": {"cash": 500}, "single_asset_cap": 0.03, "bond_floor": 0.1},
+     "各项上限合计只有 88%，配不满 100%", {"single_asset_cap": 0.035}),
+    ({"target_vol": 0.0005}, "高于目标波动率 0.05%", {"target_vol": 0.01}),
+])
+def test_infeasible_limits_name_the_one_that_does_not_fit(settings, reason, relaxed, sigma):
+    """只说“约束无解”，填表的人不知道该松哪一条，说错了更糟：点到的那一条放宽就要有解。"""
+    target = np.full(len(ORDER), 1 / len(ORDER))
+    with pytest.raises(InfeasibleConstraintsError, match=reason):
+        project(target, sigma, ORDER, AllocationConfig(**settings))
+    config = AllocationConfig(**settings | relaxed)
+    _assert_within_limits(round_within_constraints(project(target, sigma, ORDER, config), ORDER, config), config)
+
+
 def test_rounding_never_takes_the_residual_below_the_cash_floor():
     config = AllocationConfig(cash_floor=0.40, bond_floor=0.20, single_asset_cap=0.15)
     weights = np.zeros(len(ORDER))

@@ -169,7 +169,7 @@ def test_scenario_description_matches_the_engine(scenario_id, directions, config
     assert len(scenarios) == 3
     scenario = next(s for s in scenarios if s["id"] == scenario_id)
     month, pmi, move, cpi, regime = re.match(
-        r"最近公布的 (\d+) 月 PMI 为 ([\d.]+)，CPI 同比([升降])到 ([\d.]+)%，时钟判为(..)", scenario["description"]).groups()
+        r"最近公布的 (\d+) 月 PMI 为 ([\d.]+)，CPI 同比([升降])到 ([\d.]+)%，落在(..)象限", scenario["description"]).groups()
 
     macro = pd.read_csv(demo / "macro.csv")
     published = macro[macro["publish_date"] <= scenario["asof"]]

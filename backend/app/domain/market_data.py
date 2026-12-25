@@ -94,7 +94,7 @@ MIN_HISTORY_ROWS = 300  # TSMOM 12-1 回看 + 协方差估计的最低可用历�
 
 # ---- 类型化数据错误：类型数 = 引擎应做出的反应数 ----
 # 借鉴 TradingAgents 0.3.0 的 data-access contract：调用方按类型决定
-# 「整次中止 / 单信号弃权 / 稍后重试」，API 层按类型映射 4xx/5xx。
+# 「整次中止 / 单信号弃权 / 稍后重试」，API 层统一回 400 并带上类型名。
 
 class DataError(Exception):
     """数据层错误基类。"""
@@ -109,14 +109,15 @@ class InsufficientHistoryError(DataError):
 
 
 class StaleDataError(DataError):
-    """最新可见数据距 as-of 超过新鲜度阈值——接真实行情源后启用。"""
+    """最新可见数据距 as-of 超过新鲜度阈值——接真实行情源后启用，目前不会抛出。"""
 
 
 class ProviderNotConfiguredError(DataError):
-    """请求了未配置的数据供应商——配置错误，启动/请求期响亮失败。"""
+    """请求了未配置的数据供应商——接真实行情源后启用，目前不会抛出。"""
 
 
-def load_slice(asof: str | pd.Timestamp) -> MarketSlice:
+def visible_prices(asof: str | pd.Timestamp) -> pd.DataFrame:
+    """as-of 当天及以前的价格；历史不够引擎用时抛 DataError。"""
     ts = pd.Timestamp(asof)
     px = _prices().loc[:ts]
     if px.empty:
@@ -125,6 +126,11 @@ def load_slice(asof: str | pd.Timestamp) -> MarketSlice:
         raise InsufficientHistoryError(
             f"as-of {ts.date()} 可见历史仅 {len(px)} 个交易日，"
             f"少于引擎最低要求 {MIN_HISTORY_ROWS} 日（协方差与动量回看窗）")
+    return px
+
+
+def load_slice(asof: str | pd.Timestamp) -> MarketSlice:
+    ts, px = pd.Timestamp(asof), visible_prices(asof)
     macro = _macro()
     macro_visible = macro[macro["publish_date"] <= ts].copy()
     erp = _erp_inputs().loc[:ts]
