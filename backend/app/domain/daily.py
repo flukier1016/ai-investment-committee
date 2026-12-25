@@ -1,13 +1,11 @@
 """日更驾驶舱：模拟最近 N 个交易日的每日运行。
 
 每日：重算理想权重（同生产管线）→ 与当前持仓比较桶级偏离 →
-超过免交易带才调仓，否则持仓随价格漂移。结果按输入指纹缓存。
+超过免交易带才调仓，否则持仓随价格漂移。窗口首日按理想权重建仓，不算调仓。
+结果按配置、数据内容和引擎版本缓存。
 """
 
 from __future__ import annotations
-
-import hashlib
-import json
 
 import pandas as pd
 
@@ -15,6 +13,7 @@ from ..schemas.config import AllocationConfig
 from . import universe
 from .market_data import _prices, trading_dates
 from .pipeline import run_decision_cached as run_decision
+from .versioning import result_cache_key
 
 SIM_DAYS = 60
 
@@ -30,9 +29,7 @@ def _drift_weights(prices: pd.DataFrame, weights: dict[str, float],
 
 def run_daily(scenario_asof: str, config: AllocationConfig) -> dict:
     from ..services.store import cache_json
-    key = "daily_" + hashlib.sha256(
-        (scenario_asof + json.dumps(config.fingerprint_payload(), sort_keys=True)).encode()
-    ).hexdigest()[:12]
+    key = result_cache_key("daily", {"asof": scenario_asof, **config.fingerprint_payload()})
     cached = cache_json(key)
     if cached is not None:
         return cached
@@ -91,7 +88,7 @@ def run_daily(scenario_asof: str, config: AllocationConfig) -> dict:
         "max_drift": history[-1]["max_drift"],
         "rebalanced_today": history[-1]["rebalanced"],
         "last_rebalance": last_rebalance,
-        "rebalance_count": sum(1 for h in history if h["rebalanced"]),
+        "rebalance_count": sum(1 for h in history[1:] if h["rebalanced"]),
         "latest_decision_id": latest_decision_id,
         "history": history,
         "note": f"最近 {len(history)} 个交易日 Demo 模拟：每日重算理想权重，桶级偏离超过免交易带 {band:.1%} 才调仓",

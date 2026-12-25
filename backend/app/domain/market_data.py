@@ -36,6 +36,15 @@ def _erp_inputs() -> pd.DataFrame:
     return pd.read_csv(DEMO / "erp_inputs.csv", index_col=0, parse_dates=True)
 
 
+@lru_cache(maxsize=1)
+def dataset_digest() -> str:
+    """整套输入文件（行情、宏观、ERP、资产宇宙）的内容摘要，供派生结果缓存判断失效。"""
+    digest = hashlib.sha256()
+    for name in ("market_prices.csv", "macro.csv", "erp_inputs.csv", "assets.json"):
+        digest.update(name.encode() + b"\0" + (DEMO / name).read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
 @dataclass(frozen=True)
 class MarketSlice:
     """as-of 时点可见的全部数据。"""

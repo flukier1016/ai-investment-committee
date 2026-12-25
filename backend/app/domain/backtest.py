@@ -1,13 +1,13 @@
 """回测：月度调仓 walk-forward，每个调仓日只用当时可见数据（防前视）。
 
 委员会组合调用与生产完全相同的决策管线；基准（60/40、等权、
-纯 Risk Parity、现金）同窗同成本口径。结果按输入指纹缓存。
+纯 Risk Parity、现金）同窗同成本口径。结果按配置、数据内容和引擎版本缓存。
+
+口径：调仓日收盘定权重并按当日收盘价成交，下一交易日起计收益；净值从首个
+调仓日的 1.0 起算。数据末端不满一个调仓周期时不再调仓，因为没有持有期可评价。
 """
 
 from __future__ import annotations
-
-import hashlib
-import json
 
 import numpy as np
 import pandas as pd
@@ -16,8 +16,8 @@ from ..schemas.config import AllocationConfig
 from . import universe
 from .market_data import _prices, trading_dates
 from .pipeline import run_decision_cached as run_decision
+from .versioning import result_cache_key
 
-COST = 1e-4  # 每边 1bp 的额外滑点常数由 config.cost_bps_per_side 控制，这里只留占位
 MIN_HISTORY_DAYS = 530  # 协方差窗 504 + TSMOM 回看的最低数据量
 
 
@@ -31,7 +31,8 @@ def _rebalance_dates(freq: str = "monthly") -> list[pd.Timestamp]:
         marks = eligible.to_series().groupby(eligible.to_period("Q")).last()
     else:
         marks = eligible.to_series().groupby(eligible.to_period("M")).last()
-    return [pd.Timestamp(d) for d in marks]
+    # 数据最后一天只是“目前为止”的期末，不是真正的调仓日，也没有持有期
+    return [pd.Timestamp(d) for d in marks if d < dates[-1]]
 
 
 def _hold_returns(prices: pd.DataFrame, weights: dict[str, float],
@@ -55,10 +56,15 @@ def _drifted_weights(prices: pd.DataFrame, weights: dict[str, float],
 
 
 def _turnover(new_w: dict[str, float], held_w: dict[str, float] | None) -> float:
-    """调仓换手：目标权重 vs 漂移后持仓（首期建仓按同一口径计半程）。"""
+    """双边换手 Σ|目标 − 漂移后持仓|，乘单边费率即成本；首期建仓不计。"""
     if held_w is None:
-        return sum(abs(v) for v in new_w.values())
-    return sum(abs(new_w[a] - held_w.get(a, 0.0)) for a in new_w)
+        return 0.0
+    return sum(abs(new_w.get(a, 0.0) - held_w.get(a, 0.0)) for a in {*new_w, *held_w})
+
+
+def _nav(returns: pd.Series, start: pd.Timestamp) -> pd.Series:
+    """日收益 → 净值，含首个调仓日的 1.0 起点：首日亏损也要计入回撤。"""
+    return pd.concat([pd.Series([1.0], index=[start]), (1 + returns).cumprod()])
 
 
 def _benchmark_weights() -> dict[str, dict[str, float]]:
@@ -95,8 +101,7 @@ def _metrics(nav: pd.Series, cash_nav: pd.Series) -> dict:
 
 def run_backtest(config: AllocationConfig) -> dict:
     from ..services.store import cache_json
-    key = "backtest_" + hashlib.sha256(
-        json.dumps(config.fingerprint_payload(), sort_keys=True).encode()).hexdigest()[:12]
+    key = result_cache_key("backtest", config.fingerprint_payload())
     cached = cache_json(key)
     if cached is not None:
         return cached
@@ -119,14 +124,14 @@ def run_backtest(config: AllocationConfig) -> dict:
         w = record.target_weights
         w_rp = record.prior.w_strategic
         # 换手 = 新目标 vs 漂移后持仓（真实交易量口径，首期建仓不计）
-        turnover = _turnover(w, held_w) if held_w is not None else 0.0
+        turnover = _turnover(w, held_w)
         cost = turnover * cost_rate
         r = _hold_returns(prices, w, d, end)
         if len(r):
             r.iloc[0] -= cost
         committee_rets.append(r)
         r_rp = _hold_returns(prices, w_rp, d, end)
-        if held_w_rp is not None and len(r_rp):
+        if len(r_rp):
             r_rp.iloc[0] -= _turnover(w_rp, held_w_rp) * cost_rate
         rp_rets.append(r_rp)
         turnovers.append(turnover)
@@ -144,9 +149,8 @@ def run_backtest(config: AllocationConfig) -> dict:
         held_w_rp = _drifted_weights(prices, w_rp, d, end)
 
     committee = pd.concat(committee_rets).sort_index()
-    rp_only = pd.concat(rp_rets).sort_index()
-    navs = {"committee": (1 + committee).cumprod(),
-            "risk_parity_only": (1 + rp_only).cumprod()}
+    navs = {"committee": _nav(committee, rebal_dates[0]),
+            "risk_parity_only": _nav(pd.concat(rp_rets).sort_index(), rebal_dates[0])}
 
     span = (rebal_dates[0], prices.index[-1])
     for name, bw in _benchmark_weights().items():
@@ -156,11 +160,11 @@ def run_backtest(config: AllocationConfig) -> dict:
             end = rebal_dates[i + 1] if i + 1 < len(rebal_dates) else prices.index[-1]
             r = _hold_returns(prices, bw, d, end)
             # 静态权重基准每月同样要从漂移持仓调回目标，成本口径与委员会一致
-            if held is not None and len(r):
+            if len(r):
                 r.iloc[0] -= _turnover(bw, held) * cost_rate
             segs.append(r)
             held = _drifted_weights(prices, bw, d, end)
-        navs[name] = (1 + pd.concat(segs).sort_index()).cumprod()
+        navs[name] = _nav(pd.concat(segs).sort_index(), rebal_dates[0])
 
     cash_nav = navs["cash"]
     metrics = {name: {"strategy": name, **_metrics(nav, cash_nav)}
@@ -192,7 +196,8 @@ def run_backtest(config: AllocationConfig) -> dict:
         "avg_rebalance_turnover": round(weight_stability, 4),
         "cost_bps_per_side": config.cost_bps_per_side,
         "walk_forward": {"folds": folds,
-                         "oos_note": "每个调仓日只使用该日之前可见数据；分折为自然年样本外对比"},
+                         "oos_note": "每个调仓日只使用截至当日收盘可见的数据，并按当日收盘价成交；"
+                                     "分折为自然年样本外对比"},
         "weights_history": weights_history,
         "rebalance_log": rebalance_log,
         "note": "Demo 合成数据回测，委员会组合与基准同窗同成本口径",

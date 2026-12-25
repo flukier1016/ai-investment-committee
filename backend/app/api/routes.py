@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from bisect import bisect_right
 from functools import lru_cache
 from pathlib import Path
 
@@ -191,19 +192,23 @@ def cockpit(scenario_id: str = "recovery_2026") -> dict:
     for a in uni["assets"]:
         aid = a["id"]
         s = window[aid]
-        ytd_start = s[s.index.year == asof.year]
+        # 年内涨跌以上年末收盘为基数；数据里没有上年时退回首个可见收盘
+        previous_year = s[s.index.year < asof.year]
+        ytd_base = float(previous_year.iloc[-1] if len(previous_year) else s.iloc[0])
         snapshot.append({
             "id": aid, "name": a["name"], "short_name": a["short_name"],
             "bucket": a["bucket"], "px": round(float(s.iloc[-1]), 2),
             "chg_1w": round(float(s.iloc[-1] / s.iloc[-6] - 1), 4) if len(s) > 6 else None,
-            "ytd": round(float(s.iloc[-1] / ytd_start.iloc[0] - 1), 4) if len(ytd_start) else None,
+            "ytd": round(float(s.iloc[-1]) / ytd_base - 1, 4),
             "vol_3m": round(float((s.pct_change().iloc[-63:]).std() * (252 ** 0.5)), 4),
         })
 
     bt = run_backtest(config)
     daily = run_daily(scenario["asof"], config)
-    committee_nav = bt["nav"]["committee"]
-    dd_now = bt["drawdown"][-1] if bt["drawdown"] else 0.0
+    # 历史情景只展示到自己的 as-of：净值和当前回撤都不能带出之后的走势
+    seen = bisect_right(bt["dates"], scenario["asof"])
+    shown = slice(max(seen - 252, 0), seen)
+    dd_now = bt["drawdown"][seen - 1] if seen else 0.0
 
     events = _legacy("risk_officer_report").get("events", [])
     return {
@@ -211,9 +216,9 @@ def cockpit(scenario_id: str = "recovery_2026") -> dict:
         "asof": scenario["asof"],
         "decision_id": record.decision_id,
         "market_snapshot": snapshot,
-        "nav": {"dates": bt["dates"][-252:],
-                "committee": committee_nav[-252:],
-                "bm_6040": bt["nav"]["bm_6040"][-252:]},
+        "nav": {"dates": bt["dates"][shown],
+                "committee": bt["nav"]["committee"][shown],
+                "bm_6040": bt["nav"]["bm_6040"][shown]},
         "current_drawdown": dd_now,
         "risk_budget_use": round(record.checks.get("portfolio_vol", 0) / config.target_vol, 3),
         "portfolio_vol": record.checks.get("portfolio_vol"),

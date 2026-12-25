@@ -18,6 +18,26 @@
 
 ## 未发布
 
+- **回测与驾驶舱口径修正**：净值从首个调仓日的 1.0 起算，首日亏损计入最大回撤
+  （委员会 −4.48% 改为 −4.52%）；数据最后一天不再当成调仓日，它没有持有期却曾
+  计入换手（年化换手 0.972 改为 0.967，回测 55 期改为 54 期）；驾驶舱年内涨跌改用
+  上年末收盘做基数（原先用当年首个交易日，最多差 4.8 个百分点），净值曲线和当前
+  回撤按情景的 as-of 截断，历史情景不再显示之后的走势；日更不再把窗口首日建仓
+  计成一次调仓。回测和日更的缓存键加入输入文件内容和引擎版本，数据或算法变了
+  不会读到旧结果。
+  验收：`tests/backend/test_backtest_accounting.py::test_nav_starts_at_one_and_first_day_loss_counts_as_drawdown`、
+  `tests/backend/test_backtest_accounting.py::test_every_rebalance_has_a_holding_period`、
+  `tests/backend/test_backtest_accounting.py::test_cockpit_uses_previous_year_close_and_never_shows_later_nav`、
+  `tests/backend/test_backtest_accounting.py::test_cache_key_changes_with_config_data_and_engine`。
+
+- **无前视反证测试**：把 t 日之后的行情、ERP、宏观换成乱数或直接删掉，t 日的整份
+  决策记录、利差台、日更、周报和回测历史必须一字不差；改动 t 日当天的数据则必须
+  变化，证明前一条不是因为引擎没读数据。后端测试改写临时目录，不再读写本机
+  `data/runs`。
+  验收：`tests/backend/test_property_no_lookahead.py::test_decision_is_unchanged_when_the_future_is_scrambled_or_missing`、
+  `tests/backend/test_property_no_lookahead.py::test_macro_release_is_invisible_until_its_publish_date`、
+  `tests/backend/test_property_no_lookahead.py::test_backtest_history_does_not_change_when_later_prices_change`。
+
 - **风控三视角跨平台确定性修复**：中性视角的换手代理、桶级偏离、可解释比例与
   桶内残余改为只由落库的 6 位小数权重派生并落回 6 位精度（桶级 prior 取
   `prior.w_strategic` 的桶聚合，不再引用全精度聚合后再舍入的 `attribution.prior`），

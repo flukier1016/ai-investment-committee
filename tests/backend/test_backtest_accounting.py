@@ -1,0 +1,107 @@
+"""回测与行情口径防线。
+
+防止三个已经发生过的口径错误：净值没有 1.0 起点（首日亏损不计入回撤）、
+数据末日被当成调仓日（没有持有期却计入换手）、年内涨跌用当年首个交易日
+做基数。另外锁定换手、成本和缓存键的定义。
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from app.domain import market_data, versioning
+from app.domain.backtest import _nav, _turnover, run_backtest
+from app.domain.market_data import _prices
+from app.domain.pipeline import run_decision_cached
+from app.main import app
+from app.schemas.config import AllocationConfig
+
+
+@pytest.fixture(scope="module")
+def backtest(config):
+    return run_backtest(config)
+
+
+def test_nav_starts_at_one_and_first_day_loss_counts_as_drawdown(backtest):
+    nav = _nav(pd.Series([-0.02, 0.01]), pd.Timestamp("2026-01-02"))
+    assert list(nav) == pytest.approx([1.0, 0.98, 0.9898])
+    assert (nav / nav.cummax() - 1).min() == pytest.approx(-0.02)
+    for name, series in backtest["nav"].items():
+        assert series[0] == 1.0, name
+    assert backtest["dates"][0] == backtest["rebalance_log"][0]["date"]
+    worst = {m["strategy"]: m["max_drawdown"] for m in backtest["metrics"]}
+    assert worst["committee"] == pytest.approx(min(backtest["drawdown"]), abs=1e-4)
+
+
+@pytest.mark.parametrize("frequency", ["weekly", "monthly", "quarterly"])
+def test_every_rebalance_has_a_holding_period(frequency):
+    from app.domain.backtest import _rebalance_dates
+    dates = _rebalance_dates(frequency)
+    assert dates == sorted(set(dates))
+    assert dates[-1] < _prices().index[-1]
+
+
+def test_holding_period_turnover_and_cost_match_an_independent_replay(config, backtest):
+    """用行情表和落库权重重算第二期：买入持有收益、漂移后换手、成本扣在次日。"""
+    prices, log = _prices(), backtest["rebalance_log"]
+    first, second, third = (pd.Timestamp(log[i]["date"]) for i in range(3))
+    w1, w2 = (pd.Series(run_decision_cached(
+        "backtest", d.date().isoformat(), config, mode="backtest").target_weights)
+        for d in (first, second))
+    grown = w1 * prices.loc[second, w1.index] / prices.loc[first, w1.index]
+    turnover = (w2 - grown / grown.sum()).abs().sum()
+    assert log[1]["turnover"] == round(turnover, 4)
+    cost = turnover * config.cost_bps_per_side / 10_000
+    assert log[1]["cost_bps"] == round(cost * 10_000, 1)
+
+    nav = dict(zip(backtest["dates"], backtest["nav"]["committee"], strict=True))
+    assert nav[log[1]["date"]] == pytest.approx(grown.sum(), abs=2e-5)
+    window = prices.loc[second:third]
+    held = (window[w2.index] / window[w2.index].iloc[0] * w2).sum(axis=1)
+    next_day = window.index[1].date().isoformat()
+    assert nav[next_day] / nav[log[1]["date"]] == pytest.approx(held.iloc[1] - cost, abs=3e-5)
+
+
+def test_turnover_is_two_sided_and_first_build_is_free():
+    assert _turnover({"a": 0.6, "b": 0.4}, None) == 0.0
+    assert _turnover({"a": 0.6, "b": 0.4}, {"a": 0.5, "b": 0.5}) == pytest.approx(0.2)
+    assert _turnover({"a": 1.0}, {"b": 1.0}) == pytest.approx(2.0), "卖出已剔除的资产也算换手"
+
+
+def test_higher_costs_never_improve_any_strategy():
+    final = {bps: run_backtest(AllocationConfig(cost_bps_per_side=bps))["nav"]
+             for bps in (0.0, 10.0, 50.0)}
+    for name in ("committee", "risk_parity_only", "bm_6040", "bm_equal"):
+        assert final[0.0][name][-1] > final[10.0][name][-1] > final[50.0][name][-1], name
+    assert final[0.0]["cash"] == final[50.0]["cash"], "现金基准没有换手，不应付成本"
+
+
+def test_cache_key_changes_with_config_data_and_engine(monkeypatch, rewrite_demo_data):
+    payload = AllocationConfig().fingerprint_payload()
+    key = versioning.result_cache_key("backtest", payload)
+    assert key == versioning.result_cache_key("backtest", dict(reversed(payload.items())))
+    assert key != versioning.result_cache_key("daily", payload)
+    assert key != versioning.result_cache_key("backtest", {**payload, "tau": 0.06})
+    with monkeypatch.context() as patch:
+        patch.setattr(versioning, "ENGINE_VERSION", "v0")
+        assert key != versioning.result_cache_key("backtest", payload)
+    # 只改很早以前的一个价格：决策指纹看不出来，缓存键必须看得出来
+    rewrite_demo_data("market_prices.csv", lambda df: df.assign(
+        gold=df["gold"].where(df.index != df.index[5], df["gold"] * 1.01)))
+    assert key != versioning.result_cache_key("backtest", payload)
+    assert len(market_data.dataset_digest()) == 64
+
+
+@pytest.mark.parametrize("scenario,asof", [("recovery_2026", "2026-07-09"),
+                                           ("stagflation_2022", "2022-10-14")])
+def test_cockpit_uses_previous_year_close_and_never_shows_later_nav(scenario, asof):
+    data = TestClient(app).get("/api/cockpit", params={"scenario_id": scenario}).json()
+    prices = _prices().loc[:asof]
+    year_end = prices.loc[:f"{int(asof[:4]) - 1}-12-31"].iloc[-1]
+    for row in data["market_snapshot"]:
+        expected = prices[row["id"]].iloc[-1] / year_end[row["id"]] - 1
+        assert row["ytd"] == pytest.approx(expected, abs=5e-5), row["id"]
+    assert data["nav"]["dates"][-1] <= asof
+    assert len(data["nav"]["dates"]) == len(data["nav"]["committee"]) == len(data["nav"]["bm_6040"])
