@@ -20,13 +20,7 @@ import json
 import logging
 import os
 import threading
-from contextlib import contextmanager
 from pathlib import Path
-
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows 退化为进程内线程锁
-    fcntl = None
 
 import numpy as np
 import pandas as pd
@@ -46,11 +40,13 @@ from . import store
 
 ROOT = Path(__file__).resolve().parents[3]
 OUTCOMES_PATH = ROOT / "data" / "runs" / "outcomes.json"
-_OUTCOMES_THREAD_LOCK = threading.RLock()
+_lock = threading.Lock()
 
 HORIZON_DAYS = 21  # 结果解算持有期（约一个月）
-# 账本每次决策都要整份读写；公网演示时防止无限增长
-MAX_ENTRIES = int(os.getenv("AIC_MAX_OUTCOME_ENTRIES", "2000"))
+# 每次运行决策都要整份读写账本：条目越多，每个请求越慢，所以只留最近的
+MAX_ENTRIES = int(os.getenv("AIC_MAX_OUTCOME_ENTRIES", "300"))
+
+_log = logging.getLogger(__name__)
 
 # 象限 → 受益资产桶（与 signals.REGIME_TILTS 的正向腿一致）
 REGIME_FAVORED = {
@@ -61,32 +57,17 @@ REGIME_FAVORED = {
 }
 
 
-@contextmanager
-def _outcomes_lock():
-    """串行化账本 read-modify-replace；Unix 下同时覆盖多进程写者。"""
-    lock_path = OUTCOMES_PATH.with_name(f"{OUTCOMES_PATH.name}.lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with _OUTCOMES_THREAD_LOCK:
-        with lock_path.open("a+b") as lock_file:
-            if fcntl is not None:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                if fcntl is not None:
-                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
-
-
 def _atomic_write(path: Path, payload: dict) -> None:
-    store.atomic_write(path, json.dumps(payload, ensure_ascii=False, indent=1))
+    """一条占一行：比逐字段缩进快四倍，用文本工具看差异也还方便。"""
+    rows = (f"{json.dumps(k)}: {json.dumps(e, ensure_ascii=False)}" for k, e in payload["entries"].items())
+    store.atomic_write(path, '{"entries": {\n' + ",\n".join(rows) + "\n}}\n")
 
 
-def _load() -> dict:
-    """读账本（调用方持锁）。文件损坏时改名留证再从空账本开始，绝不静默覆盖。
+def _read() -> dict | None:
+    """读账本，损坏时返回 None。写入是整份替换，只读不写的人不用拿锁。
 
     整份能读、个别条目坏了就只跳过那几条：一条坏数据不该让命中率页面和决策运行一直报错。
     """
-    log = logging.getLogger(__name__)
     try:
         data = json.loads(OUTCOMES_PATH.read_text(encoding="utf-8"))
         if isinstance(data, dict) and isinstance(data.get("entries"), dict):
@@ -94,16 +75,23 @@ def _load() -> dict:
             for key in bad:
                 del data["entries"][key]
             if bad:
-                log.warning("结果账本有 %d 条读不懂，已跳过：%s", len(bad), "、".join(bad[:3]))
+                _log.warning("结果账本有 %d 条读不懂，已跳过：%s", len(bad), "、".join(bad[:3]))
             return data
     except FileNotFoundError:
         return {"entries": {}}
     except (ValueError, RecursionError):  # 不是合法 JSON 或 UTF-8，或嵌套过深
         pass
-    kept = OUTCOMES_PATH.with_name(f"{OUTCOMES_PATH.name}.corrupt")
-    os.replace(OUTCOMES_PATH, kept)
-    log.warning("结果账本损坏，已另存为 %s 并重新开始", kept.name)
-    return {"entries": {}}
+    return None
+
+
+def _load() -> dict:
+    """要改写账本的人用（调用方持锁）：文件损坏时改名留证再从空账本开始，绝不静默覆盖。"""
+    data = _read()
+    if data is None:
+        kept = OUTCOMES_PATH.with_name(f"{OUTCOMES_PATH.name}.corrupt")
+        os.replace(OUTCOMES_PATH, kept)
+        _log.warning("结果账本损坏，已另存为 %s 并重新开始", kept.name)
+    return data or {"entries": {}}
 
 
 def _is_readable(entry: object) -> bool:
@@ -215,7 +203,7 @@ def _merge_snapshot_stances(entry: dict, snapshot: dict) -> bool:
 def store_pending(record: DecisionRecord) -> None:
     """决策落库后追加 pending 条目（幂等：同一依据的条目已存在即跳过，不覆盖已解算结果）。"""
     snapshot = make_pending(record)
-    with _outcomes_lock():
+    with store.exclusive(OUTCOMES_PATH, _lock):
         data = _load()
         if _put(data["entries"], snapshot) != "unchanged":
             _trim(data["entries"])
@@ -326,21 +314,29 @@ def _enrich_resolved_stance_hits(entry: dict, prices: pd.DataFrame) -> bool:
 
 
 def resolve_pending() -> int:
-    """解算所有到期条目，返回解算数量。幂等：已 resolved 的不重算，除非行情修订过。"""
+    """解算所有到期条目，返回解算数量。幂等：已 resolved 的不重算，除非行情修订过。
+
+    个别条目解算不了（比如里面的资产后来下架了）就跳过，照原样留着，不连累别的条目。
+    """
     prices = _prices()
     dates = trading_dates()
     version = _price_version(prices)
-    with _outcomes_lock():
+    with store.exclusive(OUTCOMES_PATH, _lock):
         data = _load()
         resolved = 0
         changed = False
+        skipped = []
         for did, entry in data["entries"].items():
             if entry.get("status") not in ("pending", "resolved"):
                 continue
             if entry["status"] == "resolved" and entry.get("price_version", version) == version:
                 changed = _enrich_resolved_stance_hits(entry, prices) or changed
                 continue
-            result = _resolve_entry(entry, prices, dates)
+            try:
+                result = _resolve_entry(entry, prices, dates)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                skipped.append(did)
+                continue
             if result is None:
                 result = {**entry, "status": "pending"}
             else:
@@ -351,6 +347,8 @@ def resolve_pending() -> int:
                 changed = True
         if changed:
             _atomic_write(OUTCOMES_PATH, data)
+    if skipped:
+        _log.warning("结果账本有 %d 条解算不了，已跳过：%s", len(skipped), "、".join(skipped[:3]))
     return resolved
 
 
@@ -382,7 +380,7 @@ def backfill_from_backtest(config: AllocationConfig) -> int:
     snapshots = _backtest_history(config)
 
     # 快照计算不占锁；只在 fresh load 后合并与原子替换，避免覆盖并发新增条目。
-    with _outcomes_lock():
+    with store.exclusive(OUTCOMES_PATH, _lock):
         data = _load()
         entries = data["entries"]
         results = [_put(entries, snapshot) for snapshot in snapshots]
@@ -405,10 +403,9 @@ def summarize(mode: str | None = None, asof: str | None = None) -> dict:
     mode 只统计一类决策。asof 只看到那一天：之后才做的决策不计，之后才到期的算待解算，
     历史情景因此不会用当时还不知道的结果评价自己。
     """
-    with _outcomes_lock():
-        entries = [e for e in _load()["entries"].values()
-                   if (mode is None or e.get("mode") == mode)
-                   and (asof is None or e["asof"] <= asof)]
+    entries = [e for e in (_read() or {"entries": {}})["entries"].values()
+               if (mode is None or e.get("mode") == mode)
+               and (asof is None or e["asof"] <= asof)]
     resolved, pending = [], []
     for e in entries:
         end = (e.get("resolved_span") or {}).get("end")

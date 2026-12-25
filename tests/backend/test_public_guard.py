@@ -445,6 +445,19 @@ def test_one_unreadable_ledger_row_does_not_break_the_rest(row, tmp_path, monkey
     assert client.post(RUN, json={}).status_code == 200
 
 
+def test_an_entry_whose_asset_was_delisted_does_not_stop_the_rest(tmp_path, monkeypatch, record_stagflation):
+    """月度更新数据时下架一个资产，账本里还有用到它的旧条目：原先每次运行决策、打开命中率都报错。"""
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / "outcomes.json")
+    good = outcomes.make_pending(record_stagflation)
+    stale = {**good, "decision_id": "dec_stale", "target_weights": {**good["target_weights"], "delisted": 0.0}}
+    outcomes._atomic_write(outcomes.OUTCOMES_PATH, {"entries": {"dec_stale": stale, good["decision_id"]: good}})
+    assert outcomes.resolve_pending() == 1
+    kept = outcomes._load()["entries"]
+    assert kept["dec_stale"] == stale and kept[good["decision_id"]]["status"] == "resolved"
+    client = TestClient(main_module.app)
+    assert client.get("/api/outcomes?backfill=true").status_code == client.post(RUN, json={}).status_code == 200
+
+
 BROKEN = [b"{", b"[]", b"{}", b"3", b"\xff\xfe", b"[" * 100_000]
 
 
@@ -466,7 +479,7 @@ def test_unreadable_files_are_recomputed_not_served_as_errors(content, tmp_path,
     assert lost.status_code == 500 and "损坏" in lost.json()["detail"]
 
 
-@pytest.mark.parametrize("content", [c for c in BROKEN if c != b"{}"])
+@pytest.mark.parametrize("content", BROKEN)
 def test_unreadable_derived_results_are_recomputed(content, tmp_path, monkeypatch):
     monkeypatch.setattr(store, "RUNS", tmp_path)
     (tmp_path / "backtest_x.json").write_bytes(content)
@@ -547,19 +560,86 @@ def test_identical_saves_agree_on_one_record(tmp_path, monkeypatch, record):
         assert len(set(pool.map(save, (1.0, 2.0, 3.0, 4.0)))) == 1
 
 
-def test_ledger_waits_for_another_process_to_finish(tmp_path, monkeypatch, record):
-    """命令行和网站可能同时写账本：文件锁被别人拿着时要等，不能各读各的再互相覆盖。"""
+@pytest.mark.parametrize("lock,write", [("outcomes.json", outcomes.store_pending), ("records", store.save)])
+def test_writers_wait_for_another_process_to_finish(lock, write, tmp_path, monkeypatch, record):
+    """命令行和网站可能同时写：文件锁被别人拿着时要等，不能各读各的，再互相覆盖账本或同一份记录。"""
     fcntl = pytest.importorskip("fcntl")
-    path = tmp_path / "outcomes.json"
-    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", path)
-    with open(f"{path}.lock", "a+b") as other, ThreadPoolExecutor(1) as pool:
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / "outcomes.json")
+    with open(tmp_path / f"{lock}.lock", "a+b") as other, ThreadPoolExecutor(1) as pool:
         fcntl.flock(other, fcntl.LOCK_EX)
-        pending = pool.submit(outcomes.store_pending, record)
+        waiting = pool.submit(write, record)
         threading.Event().wait(0.2)
-        assert not pending.done() and not path.exists()
+        assert not waiting.done() and not list(tmp_path.glob("*.json"))
         fcntl.flock(other, fcntl.LOCK_UN)
-        pending.result(5)
-    assert set(outcomes._load()["entries"]) == {record.decision_id}
+        waiting.result(5)
+    assert len(list(tmp_path.glob("*.json"))) == 1
+
+
+def test_a_read_only_volume_still_serves_every_page(tmp_path, monkeypatch, record):
+    """平台的卷变成只读：存下的记录照看，新的照算，只是存不进去。"""
+    runs = tmp_path / "runs"
+    monkeypatch.setattr(store, "RUNS", runs)
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", runs / "outcomes.json")
+    store.save(record.model_copy(update={"engine_runtime_ms": 12345.0}))
+    client = TestClient(main_module.app)
+    runs.chmod(0o500)
+    try:
+        if os.access(runs, os.W_OK):
+            pytest.skip("管理员账号不受目录权限限制")
+        for path in ("/api/overview", "/api/decisions", "/api/outcomes", "/api/outcomes?backfill=true"):
+            assert client.get(path).status_code == 200, path
+        assert client.post(RUN, json={}).json()["engine_runtime_ms"] == 12345.0
+        assert client.post(RUN, json=_settings(0.06)).status_code == 200
+        monkeypatch.setattr(store, "RUNS", runs / "missing")
+        assert client.get("/api/decisions").json() == []
+    finally:
+        runs.chmod(0o700)
+
+
+def test_a_cache_that_cannot_be_touched_is_still_used(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    store.write_json("backtest_x", {"n": 1})
+
+    def refuse(*_args):
+        raise PermissionError
+
+    monkeypatch.setattr(store.os, "utime", refuse)
+    assert store.derived("backtest_x", lambda: pytest.fail("读得到就不该重算")) == {"n": 1}
+
+
+def test_a_record_evicted_while_someone_opens_it_is_simply_gone(monkeypatch):
+    """查的时候还在、读的时候刚被淘汰：如实说没有，不说成“文件损坏”。"""
+    monkeypatch.setattr(Path, "exists", lambda *_args, **_kwargs: True)
+    gone = "dec_20260709_recovery_2026_d4e4feabcdefabcdef"
+    assert store.get(gone) is None
+    assert TestClient(main_module.app).get(f"/api/decisions/{gone}").status_code == 404
+
+
+def test_the_old_record_stays_when_its_replacement_cannot_be_written(tmp_path, monkeypatch, record):
+    """原先先把旧记录挪走再写新的：磁盘一满，自定义参数的旧链接就再也打不开。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    old = store.save(record.model_copy(update={"engine_version": "v0"}))
+    write = store.atomic_write
+
+    def full(path, text):
+        if path.name.startswith("dec_"):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        write(path, text)
+
+    monkeypatch.setattr(store, "atomic_write", full)
+    with pytest.raises(OSError):
+        store.save(record)
+    assert store.get(record.decision_id) == old
+
+
+def test_what_a_killed_process_left_half_written_is_cleaned_up(tmp_path):
+    abandoned, in_progress = tmp_path / "a.json.1.abc123.tmp", tmp_path / "b.json.2.def456.tmp"
+    for path in (abandoned, in_progress):
+        path.write_text("{", encoding="utf-8")
+    os.utime(abandoned, (1_000_000, 1_000_000))
+    store.atomic_write(tmp_path / "x.json", "{}")
+    assert {p.name for p in tmp_path.iterdir()} == {in_progress.name, "x.json"}
 
 
 def test_same_id_from_other_inputs_answers_409(tmp_path, monkeypatch, record):

@@ -31,6 +31,18 @@
   验收：`tests/backend/test_public_guard.py::test_client_is_whoever_the_platform_says_it_is`、
   `tests/backend/test_public_guard.py::test_a_request_that_never_finishes_is_let_go`。
 
+- **下架一个资产，旧账不再拖垮网站**：结果账本里有条目用到已下架的资产时，原先每次运行决策、打开命中率都
+  报错；现在跳过那一条，照原样留着并写进日志。账本默认只留最近 300 条，原先 2000 条写满后，每次运行决策
+  光读写账本就要 0.27 秒。
+  验收：`tests/backend/test_public_guard.py::test_an_entry_whose_asset_was_delisted_does_not_stop_the_rest`。
+
+- **磁盘写满、只读或进程被强杀，都不丢记录**：换新记录时先另存旧的、写好新的才替换，原先先挪走旧的，磁盘一满
+  两份都没有；卷变成只读时各页照常显示；几个进程同时存同一份决策只留一份；强杀留下的临时文件会清掉。
+  验收：`tests/backend/test_public_guard.py::test_the_old_record_stays_when_its_replacement_cannot_be_written`、
+  `tests/backend/test_public_guard.py::test_a_read_only_volume_still_serves_every_page`、
+  `tests/backend/test_public_guard.py::test_writers_wait_for_another_process_to_finish`、
+  `tests/backend/test_public_guard.py::test_what_a_killed_process_left_half_written_is_cleaned_up`。
+
 - **观点的上限和融合一起求解**：原先解出全部观点的推力之后再逐条截断，被截掉的观点留下一批用来抵消它的反向
   推力。滞胀情景里 Black-Litterman 判断中国股票该降 68 个基点，落库的后验却是升 15 个；把看空它的观点调高
   置信度，仓位反而从 0 加到 4.4%。现在上限和方向纪律写进同一个目标函数一起解，提高一条观点的置信度不会再
@@ -329,7 +341,7 @@
 - **公开演示的资源上限**：请求体最大 64 KB；回测和日更同一时刻只重算一份，相同请求
   共用结果，排队满了返回 503（周频回测要占 7 到 8 秒 CPU，原先可以并发触发）。被限流
   拒绝的来源不再留下记录，伪造来源地址刷不爆内存。回测、日更缓存各最多 100 份，
-  结果账本最多 2000 条，回测回填的历史不淘汰；账本文件损坏时另存留证，不再静默
+  结果账本最多 300 条，回测回填的历史不淘汰；账本文件损坏时另存留证，不再静默
   清空。决策索引不再每次重读全部文件，利差台结果进缓存。
   验收：`tests/backend/test_public_guard.py::test_forged_clients_leave_no_state_once_refused`、
   `tests/backend/test_public_guard.py::test_oversized_bodies_are_refused`、

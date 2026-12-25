@@ -2,7 +2,7 @@
 
 每次运行落一个只写一次的 JSON 文件；decision_id 由输入指纹派生，相同输入幂等。
 历史数据被修订或引擎口径升级后，同一编号会算出另一份结果：编号改指新结果，
-旧记录改名为 superseded_*.json 留档，不就地改写，也不再当成当前结果返回。
+旧记录另存为 superseded_*.json 留档，也不再当成当前结果返回。
 """
 
 from __future__ import annotations
@@ -12,9 +12,10 @@ import logging
 import os
 import re
 import threading
+import time
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 try:
@@ -88,9 +89,13 @@ def exclusive(path: Path, within: threading.Lock) -> Iterator[None]:
 def atomic_write(path: Path, text: str) -> None:
     """先写唯一命名的临时文件再整体替换：读者只会看到旧的或新的完整文件，不会看到半份。
 
-    固定的临时名会被并发写者互相替换掉。写不进去（磁盘满、只读）时不留临时文件。
+    固定的临时名会被并发写者互相替换掉。写不进去（磁盘满、只读）时不留临时文件；
+    进程被强杀留下的，一小时后由下一次写入清掉。
     """
     path.parent.mkdir(parents=True, exist_ok=True)
+    for leftover in path.parent.glob("*.tmp"):
+        if _mtime(leftover) < time.time_ns() - 3600 * 10**9:
+            leftover.unlink(missing_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
     try:
         tmp.write_text(text, encoding="utf-8")
@@ -111,33 +116,43 @@ def save(record: DecisionRecord) -> DecisionRecord:
     """落库并返回应当展示的那一份：同一决策已有记录时返回原记录。
 
     查和写在一把锁里：两个相同的请求同时进来，也只有一份记录，不会各回各的耗时。
+    已有记录时不碰锁，卷变成只读也照样读得到原记录。
     """
     path = _path(record.decision_id)
-    with _save_lock:
-        if path.exists():  # 不可变：已存在即返回原记录
-            try:
-                stored = DecisionRecord.model_validate_json(path.read_text(encoding="utf-8"))
-            except DAMAGED:
-                _log.warning("记录 %s 损坏，用重算的结果替换", path.name)
-            else:
-                # 编号只含摘要前缀，返回前核对全量：绝不把别的参数算出的结果当成这次的
-                if _identity(stored) != _identity(record):
-                    raise DecisionIdCollision(f"编号 {record.decision_id} 已被另一组输入或参数占用")
-                if stored.basis == record.basis:
-                    return stored
-                _set_aside(path, stored)
+    stored = _same_decision(path, record)
+    if stored is not None and stored.basis == record.basis:
+        return stored
+    with exclusive(RUNS / "records", _save_lock):
+        stored = _same_decision(path, record)  # 等锁的时候别人可能已经写好
+        if stored is not None and stored.basis == record.basis:
+            return stored
+        if stored is not None:
+            _keep_superseded(path, stored)
         _evict_oldest("dec_*.json", MAX_RECORDS)
         atomic_write(path, record.model_dump_json(indent=2))
     return record
 
 
-def _set_aside(path: Path, stored: DecisionRecord) -> None:
-    """旧依据算出的记录改名留档；并发请求可能已经先挪走了它。"""
-    _evict_oldest("superseded_*.json", MAX_DERIVED)
+def _same_decision(path: Path, record: DecisionRecord) -> DecisionRecord | None:
+    """这个编号下已落库的那一份；没有或损坏时返回 None，由这次算出的补上。"""
     try:
-        os.replace(path, path.with_name(f"superseded_{stored.decision_id}_{stored.basis}.json"))
+        stored = DecisionRecord.model_validate_json(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        pass
+        return None
+    except DAMAGED:
+        _log.warning("记录 %s 损坏，用重算的结果替换", path.name)
+        return None
+    # 编号只含摘要前缀，返回前核对全量：绝不把别的参数算出的结果当成这次的
+    if _identity(stored) != _identity(record):
+        raise DecisionIdCollision(f"编号 {record.decision_id} 已被另一组输入或参数占用")
+    return stored
+
+
+def _keep_superseded(path: Path, stored: DecisionRecord) -> None:
+    """旧依据算出的记录原样另存一份。原文件等新记录写好才被替换：写不进去时，旧的还打得开。"""
+    _evict_oldest("superseded_*.json", MAX_DERIVED)
+    atomic_write(path.with_name(f"superseded_{stored.decision_id}_{stored.basis}.json"),
+                 path.read_text(encoding="utf-8"))
 
 
 def _mtime(path: Path) -> int:
@@ -160,10 +175,11 @@ def _evict_oldest(pattern: str, limit: int) -> None:
 def get(decision_id: str) -> DecisionRecord | None:
     if not DECISION_ID.fullmatch(decision_id):
         return None
-    path = _path(decision_id)
-    if not path.exists():
+    try:
+        text = _path(decision_id).read_text(encoding="utf-8")
+    except FileNotFoundError:
         return None
-    return DecisionRecord.model_validate_json(path.read_text(encoding="utf-8"))
+    return DecisionRecord.model_validate_json(text)
 
 
 def count() -> int:
@@ -193,7 +209,7 @@ def _index_row(path: Path) -> dict | None:
 
 
 def list_index() -> list[dict]:
-    RUNS.mkdir(parents=True, exist_ok=True)
+    """落库记录的清单，照存的样子列；引擎版本不是现在的，打开时会按新口径重算。"""
     paths = sorted(RUNS.glob("dec_*.json"))
     for gone in set(_index_rows) - set(paths):
         _index_rows.pop(gone, None)
@@ -221,14 +237,15 @@ def derived(name: str, compute: Callable[[], dict], lane: Lane = SHARED) -> dict
 
 
 def read_json(name: str) -> dict | None:
-    """读一份派生文件；没有、读不了或不是一个 JSON 对象都当作没有，由调用方重算。"""
+    """读一份派生文件；没有、读不了、是空的或不是一个 JSON 对象都当作没有，由调用方重算。"""
     path = RUNS / f"{name}.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        os.utime(path)  # 记下最近一次使用：淘汰时先清没人再看的
     except (OSError, *DAMAGED):
         return None
-    return payload if isinstance(payload, dict) else None
+    with suppress(OSError):
+        os.utime(path)  # 记下最近一次使用：淘汰时先清没人再看的；只读的卷记不了也不要紧
+    return payload if isinstance(payload, dict) and payload else None
 
 
 def write_json(name: str, payload: dict) -> None:
