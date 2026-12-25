@@ -124,26 +124,75 @@ test('免交易带画在 1.5%，正好在 1% 和 2% 的中间', async ({ page })
   expect(Math.abs(onePointFive - (one + two) / 2)).toBeLessThanOrEqual(1.5)
 })
 
-test('免交易带的文字不被曲线穿过', async ({ page }) => {
-  await page.goto('/daily')
+test('免交易带的文字不被曲线穿过', async ({ context }) => {
+  await Promise.all(['/daily', '/cockpit'].map(async (path) => {
+    const page = await context.newPage()
+    await page.goto(path)
+    const canvas = page.locator('.app-card', { hasText: '虚线是免交易带' }).locator('canvas')
+    await expect(canvas).toBeVisible({ timeout: 45_000 })
+    let y = -1
+    await expect.poll(async () => {
+      const { rows } = await painted(canvas, lightColor('amber'))
+      y = rows.indexOf(Math.max(...rows))
+      return Math.max(...rows)
+    }).toBeGreaterThan(100)
+    // 带宽写在绘图区右边：先确认那里确实有字，再数有没有曲线和调仓圆点的颜色
+    const count = (hex: string, tolerance: number) => canvas.evaluate((node, { middle, color, near }) => {
+      const canvas = node as HTMLCanvasElement
+      const { data } = canvas.getContext('2d')!.getImageData(canvas.width - 38, middle - 8, 38, 16)
+      const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+      let hits = 0
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 60 && rgb.every((v, k) => Math.abs(data[i + k] - v) <= near)) hits += 1
+      return hits
+    }, { middle: y, color: hex, near: tolerance })
+    await expect.poll(() => count(lightColor('amber'), 40), { message: path }).toBeGreaterThan(40)  // 字比线晚一点淡入
+    expect(await count(lightColor('bl'), 40), path).toBe(0)
+    expect(await count(lightColor('method-clock'), 10), path).toBe(0)
+  }))
+})
+
+/** 图表浮出来的提示框：ECharts 把它放在画布那一层的后面。 */
+const tooltipOf = (canvas: Locator) => canvas.locator('xpath=../following-sibling::div[last()]')
+
+test('手机上回测图的提示框五条线都在，数字就是当天的', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { dates, nav } = await (await page.request.post('/api/backtest/run', { data: {}, timeout: 60_000 })).json()
+  await page.goto('/backtest')
   const canvas = page.locator('.app-card canvas').first()
   await expect(canvas).toBeVisible({ timeout: 45_000 })
-  let y = -1
-  await expect.poll(async () => {
-    const { rows } = await painted(canvas, lightColor('amber'))
-    y = rows.indexOf(Math.max(...rows))
-    return Math.max(...rows)
-  }).toBeGreaterThan(100)
-  // 文字在带的左端上方：先确认那里确实有字，再数里面有没有曲线的颜色
-  const count = (hex: string) => canvas.evaluate((node, { top, color }) => {
-    const { data } = (node as HTMLCanvasElement).getContext('2d')!.getImageData(62, top, 70, 14)
-    const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
-    let hits = 0
-    for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 60 && rgb.every((v, k) => Math.abs(data[i + k] - v) <= 40)) hits += 1
-    return hits
-  }, { top: y - 19, color: hex })
-  expect(await count(lightColor('amber'))).toBeGreaterThan(40)
-  expect(await count(lightColor('bl'))).toBe(0)
+  await canvas.scrollIntoViewIfNeeded()
+  const names = { committee: '委员会组合', risk_parity_only: '纯 Risk Parity', bm_6040: '60·40 基准', bm_equal: '等权基准', cash: '现金' }
+  for (const x of [90, 170, 250, 330]) {
+    await canvas.hover({ position: { x, y: 150 } })
+    const tooltip = tooltipOf(canvas)
+    await expect(tooltip).toContainText(/\d{4}-\d{2}-\d{2}/)
+    const text = (await tooltip.innerText()).replace(/\s+/g, ' ')
+    const i = dates.indexOf(text.match(/\d{4}-\d{2}-\d{2}/)![0])
+    for (const [key, name] of Object.entries(names)) expect(text, `${dates[i]} ${name}`).toContain(`${name} ${nav[key][i].toFixed(4)}`)
+  }
+})
+
+test('手机上图表的提示框不出屏', async ({ context }) => {
+  await Promise.all(['/scenarios', '/spread-desk', '/daily', '/cockpit'].map(async (path) => {
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(path)
+    const canvases = page.locator('.app-card canvas')
+    await expect(canvases.first()).toBeVisible({ timeout: 45_000 })
+    for (const canvas of await canvases.all()) {
+      await canvas.scrollIntoViewIfNeeded()
+      const { width, height } = (await canvas.boundingBox())!
+      for (const share of [0.35, 0.6, 0.85]) {
+        await canvas.hover({ position: { x: width * share, y: height * 0.55 } })
+        const tooltip = tooltipOf(canvas)
+        await expect(tooltip).toHaveCSS('visibility', 'visible')
+        await expect.poll(async () => {  // 提示框是滑过去的，等它停下
+          const box = (await tooltip.boundingBox())!
+          return box.x >= 0 && box.x + box.width <= 390
+        }, { message: `${path} ${share}` }).toBe(true)
+      }
+    }
+  }))
 })
 
 /** 落在画布最边上一圈像素里的笔画：有就说明文字或图形被画布边缘切掉了。 */

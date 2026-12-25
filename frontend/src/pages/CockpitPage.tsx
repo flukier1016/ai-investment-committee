@@ -99,7 +99,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
       valueFormatter: (v: unknown) => (typeof v === 'number' ? fmtPct(v, 2) : '—'),
     },
     legend: { top: 0, data: [t('每日最大偏离'), t('调仓日')] },
-    grid: { left: 8, right: 14, top: 34, bottom: 6, containLabel: true },
+    grid: { left: 8, right: 40, top: 34, bottom: 6, containLabel: true },
     xAxis: {
       type: 'category',
       data: driftHistory.map((h) => h.date),
@@ -122,10 +122,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
           silent: true,
           precision: 6, // 默认只留两位小数，1.5% 的带会画到 1% 的位置
           lineStyle: { color: solid.amber, type: 'dashed', width: 1.5 },
-          label: { // 垫一层卡片底色，曲线不从字上穿过
-            formatter: `${t('免交易带')} ${fmtPct(band, 1)}`, color: solid.amber, position: 'insideStartTop',
-            backgroundColor: solid.paper, padding: [2, 4],
-          },
+          label: { formatter: fmtPct(band, 1), color: solid.amber, position: 'end' }, // 写在图外，曲线和圆点都压不到
           data: [{ yAxis: band }],
         },
       },
@@ -191,7 +188,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
           <h3>
             {t('权重漂移与免交易带')}
             <span style={{ fontSize: 11.5, fontWeight: 400, color: 'var(--muted)' }}>
-              {t('当前最大偏离')} {fmtPct(data.drift?.max_drift, 2)} · {t('带宽')} {fmtPct(band, 1)}
+              {t('今日最大偏离')}{driftHistory.at(-1)?.rebalanced && tf('（调仓前）', ' (before trading)')} {fmtPct(data.drift?.max_drift, 2)} · {t('虚线是免交易带，越过它才调仓')}
             </span>
           </h3>
           <Chart label={t('权重漂移与免交易带')} option={driftOption} height={320} />

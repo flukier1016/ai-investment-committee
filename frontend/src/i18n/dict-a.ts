@@ -11,8 +11,9 @@ export const dictA: Record<string, string> = {
   '风控全部通过': 'All guardrails passed',
   '≈ 持平': '≈ flat',
   '所属桶': 'Bucket',
-  '当前最大偏离': 'Current Max Drift',
-  '每日': 'Daily', '每周': 'Weekly', '每月': 'Monthly', '每季度': 'Quarterly', '每季': 'Quarterly',
+  '今日最大偏离': 'Max Drift Today',
+  '虚线是免交易带，越过它才调仓': 'dashed line: the no-trade band; trades only above it',
+  '每周': 'Weekly', '每月': 'Monthly', '每季度': 'Quarterly',
 
   // ---- 总览 ----
   '最新决策批次的关键状态与操作入口 · 全部数字来自决策引擎':
@@ -133,7 +134,6 @@ export const dictA: Record<string, string> = {
   '单次全流程决策重算': 'One full decision recompute',
   '净值走势（模拟期）': 'NAV Trend (Simulated Period)',
   '权重漂移与免交易带': 'Weight Drift & No-Trade Band',
-  '带宽': 'Band',
   '未来事件带': 'Upcoming Events',
   '演示日历没有这个日期附近的事件': 'The demo calendar has no events around this date',
   '演示日历来自旧版静态页；引擎用的 PMI 和 CPI 按次月 10 日公布计':
@@ -167,8 +167,7 @@ export const dictA: Record<string, string> = {
   '带内': 'Within band',
   '越带': 'Band breached',
   '最近一次调仓': 'Last Rebalance',
-  '目标频率': 'Target frequency',
-  '免交易带触发': 'band-triggered',
+  '越过免交易带才调仓，不按固定频率': 'Trades only when drift crosses the band, not on a schedule',
   '模拟期调仓次数': 'Rebalances (Simulated)',
   '偏离演进与免交易带': 'Drift Evolution & No-Trade Band',
   '今日理想 vs 当前持仓（资产桶）': 'Today Ideal vs Held (Buckets)',

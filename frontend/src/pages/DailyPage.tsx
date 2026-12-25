@@ -11,9 +11,6 @@ import { t, tf, usePrefs } from '../prefs'
 import type { AssetOption } from '../types'
 import { useLoad } from '../useLoad'
 
-
-const FREQ_ZH: Record<string, string> = { daily: '每日', weekly: '每周', monthly: '每月', quarterly: '每季' }
-
 interface DriftDay {
   date: string
   max_drift: number
@@ -45,7 +42,7 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetO
       valueFormatter: (v: unknown) => (typeof v === 'number' ? fmtPct(v, 2) : '—'),
     },
     legend: { top: 0, data: [t('每日最大偏离'), t('调仓日')] },
-    grid: { left: 8, right: 14, top: 34, bottom: 6, containLabel: true },
+    grid: { left: 8, right: 40, top: 34, bottom: 6, containLabel: true },
     xAxis: {
       type: 'category',
       data: history.map((h) => h.date),
@@ -70,10 +67,7 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetO
           silent: true,
           precision: 6, // 默认只留两位小数，1.5% 的带会画到 1% 的位置
           lineStyle: { color: solid.amber, type: 'dashed', width: 1.5 },
-          label: { // 垫一层卡片底色，曲线不从字上穿过
-            formatter: `${t('免交易带')} ${fmtPct(band, 1)}`, color: solid.amber, position: 'insideStartTop',
-            backgroundColor: solid.paper, padding: [2, 4],
-          },
+          label: { formatter: fmtPct(band, 1), color: solid.amber, position: 'end' }, // 写在图外，曲线和圆点都压不到
           data: [{ yAxis: band }],
         },
       },
@@ -155,7 +149,7 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetO
           </div>
         </div>
         <div className="app-card">
-          <div className="kpi-label">{t('当前最大偏离')}</div>
+          <div className="kpi-label">{t('今日最大偏离')}{rebalToday && tf('（调仓前）', ' (before trading)')}</div>
           <div className="kpi-value">{fmtPct(data.max_drift, 2)}</div>
           <div style={subNote}>
             {t('免交易带')} {fmtPct(band, 1)} ·{' '}
@@ -167,9 +161,7 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetO
         <div className="app-card">
           <div className="kpi-label">{t('最近一次调仓')}</div>
           <div className="kpi-value">{data.last_rebalance ? fmtAsof(data.last_rebalance) : t('近 60 个交易日没有')}</div>
-          <div style={subNote}>
-            {t('目标频率')} {t(FREQ_ZH[data.rebalance_freq] ?? data.rebalance_freq)} · {t('免交易带触发')}
-          </div>
+          <div style={subNote}>{t('越过免交易带才调仓，不按固定频率')}</div>
         </div>
         <div className="app-card">
           <div className="kpi-label">{t('模拟期调仓次数')}</div>
@@ -183,7 +175,10 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetO
 
       <div className="page-grid grid-2">
         <div className="app-card">
-          <h3>{t('偏离演进与免交易带')}</h3>
+          <h3>
+            {t('偏离演进与免交易带')}
+            <span style={{ fontSize: 11.5, fontWeight: 400, color: 'var(--muted)' }}>{t('虚线是免交易带，越过它才调仓')}</span>
+          </h3>
           <Chart label={t('偏离演进与免交易带')} option={driftOption} height={300} />
         </div>
         <div className="app-card">

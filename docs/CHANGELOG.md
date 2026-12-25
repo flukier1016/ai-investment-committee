@@ -38,6 +38,11 @@
   验收：`frontend/e2e/navigation.spec.ts::页面文件没下到时说明原因，重新加载就能打开`、
   `frontend/e2e/navigation.spec.ts::浏览器禁用站点存储时照常打开，语言仍能切换`。
 
+- **手机上图表的提示框读得全**：回测净值图原先按屏宽抽样，手机上提示框会缺一两条策略，数字还是旁边几天的；
+  情景和利差台的提示框会伸出屏幕。现在五条线都在，数字就是那一天的，也不出屏。
+  验收：`frontend/e2e/chart-palette.spec.ts::手机上回测图的提示框五条线都在，数字就是当天的`、
+  `frontend/e2e/chart-palette.spec.ts::手机上图表的提示框不出屏`。
+
 - **周末的决策不再倒回周五买入**：宏观数据常在周末公布，用它做的决策在结果账本里却从上周五收盘起算
   收益；现在按下一个交易日的收盘建仓。持有期内的行情后来修订了，已解算的结果也跟着重算。
   验收：`tests/backend/test_outcomes_committee.py::test_weekend_decision_is_bought_at_the_next_close`、
@@ -87,7 +92,7 @@
 - **算不了的日期不占名额**：早于可用历史的日期和参数填错一样，不再占用公开演示的计算次数。
   验收：`tests/backend/test_public_guard.py::test_requests_that_compute_nothing_do_not_use_up_the_allowance`。
 
-- **免交易带的文字看得清**：日更和驾驶舱图里“免交易带 1.5%”的说明原先会被曲线从字上穿过，现在垫了底色。
+- **免交易带的文字看得清**：日更和驾驶舱图里“免交易带 1.5%”的说明原先会被曲线从字上穿过，现在写在图外右侧。
   验收：`frontend/e2e/chart-palette.spec.ts::免交易带的文字不被曲线穿过`。
 
 - **英文界面的最终结论是英文**：总览、配置、溯源、情景、周报五页的结论原先在英文界面里仍是中文，现在按引擎的固定句式写成英文；认不出的旧句子照原文显示。
