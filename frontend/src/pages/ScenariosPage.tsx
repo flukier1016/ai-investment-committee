@@ -11,6 +11,7 @@ import {
 import { t, tf, usePrefs } from '../prefs'
 import Chart from '../components/Chart'
 import { ScenarioListError } from '../components/Layout'
+import Conclusion from '../components/Conclusion'
 import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
 
@@ -116,7 +117,7 @@ function ScenarioCard({ bundle, scenarioMeta, role, bucketMax }: {
       </div>
 
       <div className="kpi-label" style={{ margin: '12px 0 4px' }}>{t('结论')}</div>
-      <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.6 }} lang="zh-CN">{bundle.conclusion}</p>
+      <Conclusion text={bundle.conclusion} style={{ margin: 0, fontSize: 12.5, lineHeight: 1.6 }} />
 
       <div className="kpi-label" style={{ margin: '12px 0 4px' }}>{t('触发的风控')}</div>
       {triggered.length === 0 ? (

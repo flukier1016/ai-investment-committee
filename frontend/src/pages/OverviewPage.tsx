@@ -3,6 +3,7 @@ import { api } from '../api'
 import { useScenario } from '../scenario'
 import { ScenarioPicker } from '../components/Layout'
 import DecisionLink from '../components/DecisionLink'
+import Conclusion from '../components/Conclusion'
 import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
 import { BUCKET_META, BUCKET_ORDER, CLASS_META, CLASS_ORDER, fmtAsof, fmtDecisionId, fmtPct, fmtPp } from '../meta'
@@ -208,7 +209,7 @@ function ConclusionCard({ data }: { data: OverviewData }) {
   return (
     <div className="app-card">
       <h3>{t('最终结论')}</h3>
-      <p style={{ margin: '0 0 10px', fontSize: 13.5, lineHeight: 1.7 }} lang="zh-CN">{data.conclusion}</p>
+      <Conclusion text={data.conclusion} style={{ margin: '0 0 10px', fontSize: 13.5, lineHeight: 1.7 }} />
       <div style={{ fontSize: 11.5, color: 'var(--muted)', margin: '0 0 6px' }}>{t('风控触发情况')}</div>
       {triggered.length === 0 ? (
         <div className="status-ok" style={{ fontSize: 12.5 }}>✓ {t('风控全部通过')}</div>

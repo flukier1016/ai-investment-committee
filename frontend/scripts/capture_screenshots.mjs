@@ -1,10 +1,10 @@
 // 重拍 README 用的截图，写进 docs/images/。改了界面或数值口径之后跑一遍。
-// 用法：先 make build && make backend，再 node scripts/capture_screenshots.mjs [baseURL]
+// 用法：先 make build && make backend，再 node scripts/capture_screenshots.mjs [baseURL] [图名…]，不写图名就全拍
 // 本机没装 Playwright 自带的浏览器时，前面加 PW_CHANNEL=chrome 用已安装的 Chrome
 import { chromium } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 
-const base = process.argv[2] ?? 'http://127.0.0.1:8000'
+const [, , base = 'http://127.0.0.1:8000', ...only] = process.argv
 const outDir = fileURLToPath(new URL('../../docs/images/', import.meta.url))
 const desktop = { width: 1440, height: 900 }
 const phone = { width: 390, height: 844 }
@@ -24,6 +24,7 @@ const shots = [
 
 const browser = await chromium.launch({ channel: process.env.PW_CHANNEL })
 for (const [name, path, viewport, lang] of shots) {
+  if (only.length > 0 && !only.includes(name)) continue
   const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: 'light' })
   await context.addInitScript((value) => localStorage.setItem('ai_committee_lang_v1', value), lang)
   const page = await context.newPage()

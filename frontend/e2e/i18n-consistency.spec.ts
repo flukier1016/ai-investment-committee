@@ -141,3 +141,28 @@ test('九个页面的英文界面不露中文', async ({ context }) => {
   await Promise.all(['recovery_2026', 'stagflation_2022', 'overheat_2025'].map(async (scenario) =>
     visitInEnglish(await context.newPage(), scenario)))
 })
+
+test('最终结论在英文界面里写成英文', async ({ page }) => {
+  await startInEnglish(page)
+  const conclusion = async (scenario: string) => {
+    await page.goto('/overview')
+    await page.evaluate((id) => localStorage.setItem('ai_committee_scenario_v1', id), scenario)
+    await page.goto('/trace')
+    await expect(page.locator('.final-copy p')).toBeVisible({ timeout: 45_000 })
+    return page.locator('.final-copy p').innerText()
+  }
+  const stance = String.raw`(?:strong )?(?:over|under)weight [A-Z][\w ]+ \([+−]\d+\.\dpp\)`
+  const tilted = new RegExp(String.raw`^Macro regime: \w+; ${stance}(?:[,;] ${stance})*; \d+\.\d% held in cash as a liquidity buffer\.$`)
+  for (const scenario of ['recovery_2026', 'stagflation_2022', 'overheat_2025']) {
+    expect(await conclusion(scenario), scenario).toMatch(tilted)
+  }
+  // 观点倾斜压到 0.1%，引擎改说“接近中性”
+  await page.route('**/api/decisions/run', (route) =>
+    route.continue({ postData: { ...route.request().postDataJSON(), config: { max_view_tilt: 0.001 } } }))
+  expect(await conclusion('recovery_2026'))
+    .toMatch(/^Macro regime: Recovery; tactical views are close to neutral, .*; \d+\.\d% held in cash as a liquidity buffer\.$/)
+  // 五个页面都用同一个组件，没有哪页直接贴原文
+  for (const name of readdirSync(fileURLToPath(new URL('../src/pages', import.meta.url)))) {
+    expect(src(`pages/${name}`), name).not.toMatch(/>\{\w+\.conclusion\}</)
+  }
+})

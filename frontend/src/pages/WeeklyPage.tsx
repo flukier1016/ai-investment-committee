@@ -1,6 +1,7 @@
 import { api } from '../api'
 import { ScenarioPicker } from '../components/Layout'
 import DecisionLink from '../components/DecisionLink'
+import Conclusion from '../components/Conclusion'
 import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
 import { useScenario } from '../scenario'
@@ -310,7 +311,7 @@ export default function WeeklyPage() {
             {/* h. 结论 */}
             <div className="app-card">
               <h3>{t('结论与调仓建议')}</h3>
-              <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7 }} lang="zh-CN">{data.conclusion}</p>
+              <Conclusion text={data.conclusion} style={{ margin: 0, fontSize: 13, lineHeight: 1.7 }} />
               <div className="mono" style={{ marginTop: 12, color: 'var(--muted)', lineHeight: 1.7 }}>
                 {tf('校验闭合：权重和 资产', 'Closure checks: weight sums — assets')} {data.checks.weight_sum_assets.toFixed(4)} {tf('/ 桶', '/ buckets')} {data.checks.weight_sum_buckets.toFixed(4)} {tf('/ 大类', '/ classes')} {data.checks.weight_sum_classes.toFixed(4)}
                 {' · '}{tf('归因闭合', 'attribution closure')} {check(data.checks.attribution_closure)}

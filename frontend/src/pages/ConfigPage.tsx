@@ -5,6 +5,7 @@ import { api } from '../api'
 import { CHOICES, LIMITS, saveConfig, savedConfig } from '../config'
 import { useScenario } from '../scenario'
 import { ScenarioPicker } from '../components/Layout'
+import Conclusion from '../components/Conclusion'
 import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
 import { CLASS_META, CLASS_ORDER, fmtAsof, fmtDecisionId, fmtPct, fmtPp } from '../meta'
@@ -528,7 +529,7 @@ function ResultCard({ result }: { result: DecisionTraceBundle }) {
         })}
       </div>
 
-      <p style={{ margin: '0 0 10px', fontSize: 13, lineHeight: 1.7 }} lang="zh-CN">{result.conclusion}</p>
+      <Conclusion text={result.conclusion} style={{ margin: '0 0 10px', fontSize: 13, lineHeight: 1.7 }} />
 
       <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 4 }}>{t('风控触发情况')}</div>
       {triggered.length === 0 ? (

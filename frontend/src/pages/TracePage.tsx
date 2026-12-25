@@ -6,6 +6,7 @@ import { BUCKET_META, CLASS_META, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtPp }
 import { useScenario } from '../scenario'
 import { t, tf, usePrefs } from '../prefs'
 import { ScenarioPicker } from '../components/Layout'
+import Conclusion from '../components/Conclusion'
 import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
 import { useLoad } from '../useLoad'
@@ -270,7 +271,7 @@ export default function TracePage() {
             </div>
             <div className="final-copy">
               <b>{t('最终建议')}</b>
-              <p lang="zh-CN">{bundle.conclusion}</p>
+              <Conclusion text={bundle.conclusion} />
             </div>
           </div>
         </div>
