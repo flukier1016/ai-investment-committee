@@ -17,6 +17,7 @@ from app.domain.spread_desk import (
     STRATEGIES,
     _leg_shares,
     _simulate,
+    _zscore,
     desk_report,
 )
 
@@ -142,3 +143,18 @@ def test_lower_volatility_leg_gets_the_larger_share():
     shares = _leg_shares(pair).iloc[-1]
     assert shares["calm"] == pytest.approx(0.75)
     assert shares["wild"] == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize("asof", HISTORY)
+def test_annualised_return_follows_the_calendar(asof):
+    """年化 = 窗口内损益合计 ÷ 日历年数，只算能算出 z 的日子；独立从价格重算。"""
+    prices = _prices().loc[:asof]
+    for row in desk_report(asof)["strategies"]:
+        pair = prices[[row["long"], row["short"]]]
+        z = _zscore(pair[row["long"]] / pair[row["short"]])
+        pnl = _simulate(z, pair.pct_change().fillna(0.0), _leg_shares(pair)).pnl
+        tradable = pnl[z.notna()].tail(504)
+        years = (tradable.index[-1] - tradable.index[0]).days / 365.25
+        assert row["trailing_2y"]["ann"] == pytest.approx(tradable.sum() / years, abs=6e-5)
+        if row["trailing_2y"]["trades"]:
+            assert np.sign(row["trailing_2y"]["ann"]) == np.sign(row["trailing_2y"]["sharpe"])

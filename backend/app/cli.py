@@ -229,7 +229,7 @@ def _print_backtest(result: dict) -> None:
     summary.add_row("年化换手", _percent(result.get("ann_turnover")))
     summary.add_row("平均单次换手", _percent(result.get("avg_rebalance_turnover")))
     folds = (result.get("walk_forward") or {}).get("folds") or []
-    summary.add_row("样本外年度胜出", f"{sum(bool(fold.get('beats')) for fold in folds)}/{len(folds)}")
+    summary.add_row("跑赢等权的年份", f"{sum(bool(fold.get('beats')) for fold in folds)}/{len(folds)}")
     console.print(summary)
 
     metrics = Table(title="策略指标")

@@ -337,7 +337,7 @@ def spread(scenario_id: str = "recovery_2026") -> dict:
     report["core_guardrails"] = [a.model_dump() for a in record.guardrail_actions]
     report["core_class_weights"] = record.class_weights
     report["events"] = _events(scenario["asof"])
-    report["legacy_note"] = "宏观事件日历来自旧静态页迁移 fixture；策略数字由当前引擎从价格面板现算"
+    report["legacy_note"] = "宏观事件日历来自旧版静态页；策略数字由当前引擎从价格面板现算"
     return report
 
 

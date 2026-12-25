@@ -8,9 +8,10 @@
   z ≤ −1.5 做走阔（方向相反）；z 回到 0.5 以内或越过它即平仓。
 - 每个策略两腿名义合计占组合净值 10%，按开仓日可见的 120 日波动率倒数分配；
   持有期内每日损益都按这组固定名义计算，不随价格漂移。
-- 当日收盘定仓，下一交易日起计损益；开仓、平仓各按成交名义收取 10bp。
+- 当日收盘算 z、定仓并按同一收盘成交，下一交易日起计损益；开仓、平仓各按成交名义收取 10bp。
 - 从能算出 z 的第一天起连续模拟，页面只取最近 504 个交易日：如果窗口从空仓开始，
   窗口之前就开着的仓位会凭空消失。
+- 收益按日历时间年化，波动按 252 日年化，和回测同一口径。
 """
 
 from __future__ import annotations
@@ -128,10 +129,11 @@ def desk_report(asof: str) -> dict:
         if np.isnan(zv):
             continue
         sim = _simulate(z, pair.pct_change().fillna(0.0), _leg_shares(pair))
-        pnl = sim.pnl.iloc[-SIM_WINDOW:]
+        pnl = sim.pnl.loc[z.first_valid_index():].iloc[-SIM_WINDOW:]  # 还算不出 z 的日子不摊薄收益
         first_day = pnl.index[0].date().isoformat()
         trades = [t for t in sim.trades if t["closed"] >= first_day]
-        ann = float(pnl.mean() * 252)
+        years = (pnl.index[-1] - pnl.index[0]).days / 365.25
+        ann = float(pnl.sum() / years) if years > 0 else 0.0
         vol = float(pnl.std(ddof=1) * np.sqrt(252))
         sharpe = ann / vol if vol > 0 else 0.0
         state = _state(sim.position, zv)
@@ -166,8 +168,8 @@ def desk_report(asof: str) -> dict:
             "net_exposure": round(net, 4),
             "gross_cap": GROSS_CAP,
             "realized_vol": round(overlay_vol, 4),
-            "accounting": f"昨仓×今日收益，每个策略两腿名义合计 {GROSS_PER_STRATEGY:.0%} 净值，"
-                          "开平仓按成交名义收取 10bp，无前视",
+            "accounting": "当日收盘定仓并按同一收盘成交，次日起计损益；"
+                          f"每个策略两腿名义合计 {GROSS_PER_STRATEGY:.0%} 净值，开平仓按成交名义收取 10bp",
         },
         "constraints": {
             "gross_exposure_cap": GROSS_CAP,

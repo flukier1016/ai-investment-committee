@@ -55,8 +55,9 @@ provider/model/temperature 及重试、超时、固定 endpoint 版本进入配�
 永不进入。LLM 不直接生成任何权重、收益率或 Ω 数字（Demo 中 `llm_used: false`）。
 
 **时点口径**：`asof` 是数据日。决策用到这一天各市场的收盘价，并按同一个收盘价成交，
-宏观数据按发布日过滤，发布当天可见。Demo 面板把各市场同一日期的收盘当作同时发生；
-真实市场里美股收盘比 A 股晚十三四个小时，接实盘行情时，A 股仓位只能用前一日的美股收盘。
+宏观数据按发布日过滤，发布当天可见。`asof` 落在休市日时（宏观数据常在周末公布），按下一个
+交易日的收盘成交。Demo 面板把各市场同一日期的收盘当作同时发生；真实市场里美股收盘比 A 股
+晚十三四个小时，接实盘行情时，A 股仓位只能用前一日的美股收盘。
 
 ### 记录的构造纪律（非教科书部分，全部落库可审计）
 
@@ -242,7 +243,8 @@ prompt SHA、response schema SHA 与允许引用集合共同做 canonical SHA-25
    五档桶立场方向命中（中性不计分）与象限命中；回测各期一键回填（当前 54 期）。
    账本读-改-原子替换全段由线程锁 + Unix 文件锁串行化，防止并发不同决策
    相互覆盖。接口只统计默认配置的逐期回测，访客自己跑的决策照常入账但不进命中率；
-   历史情景只看得到当时已经到期的结果。对应 V3 7.4 outcomes analysis。
+   历史情景只看得到当时已经到期的结果。行情修订后，解算过的条目按新价格重算。
+   α 未扣交易成本，扣过成本的收益看回测。对应 V3 7.4 outcomes analysis。
 2. **委员会正反检验**（`services/committee.py`，bundle.committee_review）：
    TradingAgents 辩论形态的去 LLM 化——质疑/回应论据全部由规则从
    DecisionRecord 抽取（截断/未采纳/方向冲突/风控触发/输入降级），
@@ -261,10 +263,11 @@ prompt SHA、response schema SHA 与允许引用集合共同做 canonical SHA-25
    三卡共用中性色。
 3. **防前视双重断言**：load_slice 末尾对价格/宏观/ERP 三路数据硬断言
    不含未来（不信任上游预过滤）。
-4. **类型化数据错误**：NoData/InsufficientHistory/Stale/ProviderNotConfigured
+4. **类型化数据错误**：NoData/InsufficientHistory/PriceGap/Stale/ProviderNotConfigured
    异常树；API 统一回 400 并带上类型名。后两种留给接入真实行情时用，目前不会抛出。
-5. **核心/可选数据分级**：价格（核心）缺失整次中止；战术信号（可选）缺失
-   显式弃权、BL 退回先验、`degraded_inputs` 入记录并在前端标注。
+5. **核心/可选数据分级**：价格（核心）缺失或中间有缺口，整次中止，不用前后的价格去补；
+   战术信号（可选）要用的读数缺一个就显式弃权，`degraded_inputs` 入记录并在前端标注，
+   没有观点时 BL 退回先验。
 6. **LLM 结构化输出契约与可选客户端基建**（`schemas/llm.py`、
    `services/llm_views.py`、`llm/`）：
    象限枚举 + 置信度档位（数值由代码映射进 Ω）+ citations 防幻觉校验；

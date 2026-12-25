@@ -3,8 +3,9 @@
 委员会组合调用与生产完全相同的决策管线；基准（60/40、等权、
 纯 Risk Parity、现金）同窗同成本口径。结果按配置、数据内容和引擎版本缓存。
 
-口径：调仓日收盘定权重并按当日收盘价成交，下一交易日起计收益；净值从首个
-调仓日的 1.0 起算。数据末端不满一个调仓周期时不再调仓，因为没有持有期可评价。
+口径：调仓日收盘定权重并按当日收盘价成交，下一交易日起计收益，成本也从那一天的
+收益里扣；净值从首个调仓日的 1.0 起算。数据末端不满一个调仓周期时不再调仓，因为没有
+持有期可评价。
 收益按日历时间年化，与一年有多少行数据无关；波动按 252 日年化，与事前波动同一口径。
 """
 
@@ -183,7 +184,7 @@ def _compute(config: AllocationConfig) -> dict:
     metrics = {name: {"strategy": name, **_metrics(nav, cash_nav)}
                for name, nav in navs.items()}
 
-    # walk-forward：按自然年分折，委员会 vs 等权（样本外逐折）
+    # walk-forward：按自然年分折，委员会 vs 等权。参数全程固定，不逐年重新拟合
     folds = []
     for year, grp in committee.groupby(committee.index.year):
         eq = navs["bm_equal"].pct_change().dropna()
@@ -211,7 +212,7 @@ def _compute(config: AllocationConfig) -> dict:
         "cost_bps_per_side": config.cost_bps_per_side,
         "walk_forward": {"folds": folds,
                          "oos_note": "每个调仓日只使用截至当日收盘可见的数据，并按当日收盘价成交；"
-                                     "分折为自然年样本外对比"},
+                                     "参数全程固定，不逐年重新拟合"},
         "weights_history": weights_history,
         "rebalance_log": rebalance_log,
         "note": "Demo 合成数据回测，委员会组合与基准同窗同成本口径",
