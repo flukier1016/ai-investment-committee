@@ -51,6 +51,19 @@ def test_pending_then_resolve_lifecycle(isolated_outcomes, config):
         assert h["method"] in {"tsmom", "clock", "erp"}
 
 
+def test_alpha_is_the_difference_of_the_two_stored_returns():
+    """收益 2.1584%、基准 2.5186%：各自舍入后差 −0.361%，先相减再舍入却是 −0.360%。"""
+    dates = pd.bdate_range("2026-01-01", periods=outcomes.HORIZON_DAYS + 1)
+    prices = pd.DataFrame(1.0, index=dates, columns=universe.asset_ids())
+    prices.iloc[-1] = 1.025186
+    prices.loc[dates[-1], "cash"] = 1.021584
+    entry = {"asof": dates[0].date().isoformat(), "target_weights": {"cash": 1.0}, "views": []}
+    resolved = outcomes._resolve_entry(entry, prices, dates)
+    assert resolved["realized_return"] == 0.02158
+    assert resolved["benchmark_returns"]["bm_equal"] == resolved["benchmark_returns"]["bm_6040"] == 0.02519
+    assert resolved["alpha_vs_equal"] == resolved["alpha_vs_6040"] == -0.00361
+
+
 def test_zero_excess_is_not_a_view_hit_in_either_direction():
     """零超额不算命中：旧写法 (超额>0)==(方向>0) 会把看空观点的零超额记成命中。"""
     dates = pd.bdate_range("2026-01-01", periods=outcomes.HORIZON_DAYS + 1)

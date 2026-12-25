@@ -291,14 +291,17 @@ def _resolve_entry(entry: dict, prices: pd.DataFrame,
 
     bucket_stance_hits = _bucket_stance_hits(entry, rel, bench["bm_equal"])
 
+    # α 用落库的两个数相减：各自四舍五入会让“收益减基准”和 α 差 0.1 个基点
+    realized_return = round(port, 5)
+    benchmarks = {k: round(v, 5) for k, v in bench.items()}
     return {
         **entry,
         "status": "resolved",
         "resolved_span": {"start": start.date().isoformat(), "end": end.date().isoformat()},
-        "realized_return": round(port, 5),
-        "benchmark_returns": {k: round(v, 5) for k, v in bench.items()},
-        "alpha_vs_equal": round(port - bench["bm_equal"], 5),
-        "alpha_vs_6040": round(port - bench["bm_6040"], 5),
+        "realized_return": realized_return,
+        "benchmark_returns": benchmarks,
+        "alpha_vs_equal": round(realized_return - benchmarks["bm_equal"], 5),
+        "alpha_vs_6040": round(realized_return - benchmarks["bm_6040"], 5),
         "view_hits": view_hits,
         "bucket_stance_hits": bucket_stance_hits,
         "regime_hit": regime_hit,
