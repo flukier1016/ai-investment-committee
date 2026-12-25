@@ -258,6 +258,32 @@ def test_a_risk_cap_can_only_tighten_the_asset_cap():
     assert caps["copper"] == caps["silver"] == 0.10
 
 
+@pytest.mark.parametrize("line", ["single_asset_cap", "cn_equity_cap", "equity_class_cap", "bond_floor",
+                                  "cash_floor", "target_vol", "long_only"])
+def test_each_rule_reports_only_its_own_line_and_only_when_crossed(line, sigma):
+    """压在线上不算触发，越过 5 个基点就算；看的是投影之前的目标，别的规则不跟着亮。"""
+    wanted = _overweight(csi300=0.05, csi500=0.03, spy=0.05, qqq=0.05, cgb10y_fut=0.09, cgb_1_3=0.09,
+                         aaa_cp_3y=0.09, gold=0.10, cash=0.45)
+    on_the_line = {"single_asset_cap": 0.10, "cn_equity_cap": 0.08, "equity_class_cap": 0.18, "bond_floor": 0.27,
+                   "cash_floor": 0.45, "target_vol": math.sqrt(wanted @ sigma @ wanted)}
+    roomy = {"single_asset_cap": 0.5, "cn_equity_cap": 0.5, "equity_class_cap": 0.9, "bond_floor": 0.05,
+             "cash_floor": 0.01, "target_vol": 0.4}
+    rules = {"cn_equity_cap": "max_cn_equity", "equity_class_cap": "max_equity", "target_vol": "vol_budget"}
+
+    def lit(target, limits):
+        _, actions = apply_guardrails(target, sigma, ORDER, AllocationConfig(**limits))
+        return {a.rule.rsplit("_", 1)[0] if a.rule[-1] == "%" else a.rule for a in actions if a.triggered}
+
+    if line == "long_only":
+        crossed = wanted + _overweight(wti=-0.0005, cash=0.0005)
+        assert lit(wanted, roomy) == set()
+        assert lit(crossed, roomy) == {"long_only", "projection"}
+        return
+    step = 0.0005 if line.endswith("floor") else -0.0005
+    assert lit(wanted, roomy | {line: on_the_line[line]}) == set()
+    assert lit(wanted, roomy | {line: on_the_line[line] + step}) == {rules.get(line, line), "projection"}
+
+
 def test_volatility_rule_reports_what_the_views_asked_for(config, sigma, record):
     """投影之后当然合规：规则是否触发要看投影之前。"""
     wanted = np.array([record.target_weights[a] for a in ORDER])
