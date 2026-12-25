@@ -80,6 +80,8 @@ backend/app/services/
   outcomes.py      决策-结果闭环账本（pending→resolved，命中率/α 解算）
   committee.py     正反检验（规则抽取论据，无 LLM）
   weekly.py        周报结构化生成 + Markdown
+  replay.py        没落库的编号按日期、情景、参数重放
+  report.py        单次决策纪要 Markdown
   llm_views.py     LLM 调用桩（失败即 abstain）
 frontend/src/
   pages/TracePage.tsx   旗舰页（~1200 行）：三层看板+血缘抽屉+技术工作台+正反检验
@@ -145,7 +147,7 @@ scripts/generate_demo_data.py   固定种子合成数据（改动后必须重跑
 5. **风控三视角点评**：激进/保守/中性三个纯函数（波动预算利用率/距上限余量/
    换手相称性）并入 committee.py 论据池，前端三人格卡（用中性色，勿占方法色）。
 6. **新闻 point-in-time 契约**：`news_asof_filter(articles, asof, is_backtest)`
-   纯函数 + 三段式测试（未来文章剔除/回测无日期剔除/live 保留）；Demo 合成新闻
+   纯函数 + 三段式测试（未来文章剔除/回测无日期剔除/live 保留）；旧静态页的展示资讯
    加 publish_ts；接真实新闻源前这是红线。
 7. **CHANGELOG 纪律**：`docs/CHANGELOG.md` 按里程碑回填（条目引用验收测试名），
    此后每个功能合并同步一条。

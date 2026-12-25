@@ -13,7 +13,7 @@
 
 This project implements a three-layer investment committee workflow: a Risk Parity strategic prior, tactical views from momentum, the investment clock and equity risk premium, and Black–Litterman fusion followed by risk constraints. The result can be inspected from inputs and signals through views to final allocations.
 
-**The included data is fixed-seed synthetic demo data.** This is a research and engineering demonstration, not a live investment service or investment advice. The UI supports Chinese and English; the existing default is Chinese and can be switched in the interface.
+**Every figure is computed from fixed-seed synthetic data.** This is a research and engineering demonstration, not a live investment service or investment advice. The UI supports Chinese and English; the existing default is Chinese and can be switched in the interface.
 
 <p align="center"><img src="docs/images/trace.en.jpg" alt="Decision trace dashboard" width="100%"></p>
 
@@ -27,7 +27,7 @@ This project implements a three-layer investment committee workflow: a Risk Pari
 | Tactical | Equity Risk Premium | Forms relative-value views from equity/bond risk-premium signals. |
 | Fusion | Black–Litterman Model | Combines prior and standardized views before deterministic risk projection. |
 
-The trace displays **L1 signals**, **L2 view assembly and fusion**, and **L3 projected weights and attribution**. The allocation is represented as 27 assets, seven buckets and five asset classes. The same data, configuration and engine version always give the same decision ID and weights. Contributions and guardrail adjustments reconcile to each bucket target. See [architecture](docs/architecture.md) for the detailed construction rules (Chinese).
+The trace displays **L1 signals**, **L2 view assembly and fusion**, and **L3 projected weights and attribution**. The allocation is represented as 27 assets, seven buckets and five asset classes. The same data, as-of date, scenario, configuration and engine version always give the same decision ID and weights. Contributions and guardrail adjustments reconcile to each bucket target. See [architecture](docs/architecture.md) for the detailed construction rules (Chinese).
 
 ## What is included
 
@@ -35,7 +35,7 @@ The trace displays **L1 signals**, **L2 view assembly and fusion**, and **L3 pro
 - Decision reports, lineage, view attribution and a decision-outcome ledger.
 - Monthly walk-forward backtests and benchmarks using the included synthetic data and documented cost assumptions.
 - A command-line interface, FastAPI service and container deployment.
-- Experimental model-client infrastructure that is **disabled and disconnected from the decision pipeline by default**. The deterministic engine computes the weights.
+- Experimental model-client code that is **off by default and not connected to the decision pipeline**. The deterministic engine computes the weights.
 
 <table><tr><td width="50%"><img src="docs/images/cockpit.en.jpg" alt="Portfolio cockpit"></td><td width="50%"><img src="docs/images/backtest.en.jpg" alt="Backtest dashboard"></td></tr></table>
 
@@ -71,9 +71,10 @@ The Compose named volume holds local decision records and is retained by `docker
 
 ## Data and safety
 
-- `data/demo/` contains reproducible synthetic market, macro and scenario inputs. `data/runs/` is ignored local runtime state.
+- The market, macro and risk-premium inputs in `data/demo/` are synthetic, and CI checks that they reproduce byte for byte. Scenarios are hand-written dates and notes. `data/runs/` is ignored local runtime state.
+- `data/demo/legacy/` keeps display material from an earlier static page, including news headlines marked as compiled from public sources and a market snapshot with no recorded origin. None of it enters a calculation, and the interface only uses its event calendar and questionnaire.
 - The development API has no authentication. Use it locally or in a controlled environment, and review deployment controls before exposing it.
-- Built-in limits for a public demo: 60 compute requests per client every 10 minutes and 600 per hour site-wide (HTTP 429; invalid requests are not counted), 64 KB request bodies (413), two separate recomputation queues so custom backtests cannot block the shared pages (503 when a queue is full), and caps on stored decisions (1,000), outcome entries (2,000) and cached results (100 of each kind). Adjust the counts with `AIC_POST_LIMIT_PER_CLIENT`, `AIC_POST_LIMIT_PER_HOUR`, `AIC_MAX_DECISION_RECORDS`, `AIC_MAX_OUTCOME_ENTRIES` and `AIC_MAX_DERIVED_RESULTS`.
+- Built-in limits for a public demo: 60 compute requests per client every 10 minutes and 600 per hour site-wide (HTTP 429; malformed requests and out-of-range dates are not counted, infeasible limits are), 64 KB request bodies (413), two separate recomputation queues so custom backtests cannot block the shared pages (503 when a queue is full), and caps on stored decisions (1,000), outcome entries (2,000) and cached results (100 of each kind). Adjust the counts with `AIC_POST_LIMIT_PER_CLIENT`, `AIC_POST_LIMIT_PER_HOUR`, `AIC_MAX_DECISION_RECORDS`, `AIC_MAX_OUTCOME_ENTRIES` and `AIC_MAX_DERIVED_RESULTS`.
 - Clients are told apart by the `X-Real-IP` header that the hosting platform writes. If your platform uses another header, set `AIC_CLIENT_IP_HEADER`. Without a proxy in front, callers can forge it and only the site-wide limit holds.
 - Optional tactical input failures result in explicit abstention; core data failures stop the calculation. Backtests use point-in-time rules but remain demonstrations on synthetic data.
 - The default workflow does not call an LLM or require API credentials. Setting a model API key alone does not enable the experimental client.

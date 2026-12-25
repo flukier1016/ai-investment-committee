@@ -12,7 +12,7 @@
 [看一眼](#看一眼) &nbsp;·&nbsp; [五方法三层](#五方法三层) &nbsp;·&nbsp; [快速开始](#五分钟快速开始) &nbsp;·&nbsp; [安全与数据](#安全与数据)
 
 [![CI](https://github.com/flukier1016/ai-investment-committee/actions/workflows/ci.yml/badge.svg)](https://github.com/flukier1016/ai-investment-committee/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/Python-3.12-1E2761?style=flat-square)
+![Python](https://img.shields.io/badge/Python-3.11%2B-1E2761?style=flat-square)
 ![FastAPI](https://img.shields.io/badge/FastAPI-engine-1E2761?style=flat-square)
 ![React](https://img.shields.io/badge/React-9%20modules-1E2761?style=flat-square)
 ![data](https://img.shields.io/badge/data-%E5%9B%BA%E5%AE%9A%E7%A7%8D%E5%AD%90%E5%90%88%E6%88%90-B7791F?style=flat-square)
@@ -28,7 +28,7 @@
 这个系统把五种经典方法放进三层结构，所有数字由代码确定性计算：相同输入得到相同 `decision_id` 和相同权重；
 从宏观信号、观点贡献到风控投影，每一步都能在“决策溯源”里展开查看。另外提供决策纪要、结果账本、回测、命令行和 Docker 单服务部署。
 
-> 只使用固定种子的合成 Demo 数据，用于研究推演与工程演示，不构成投资建议。
+> 计算只用固定种子的合成 Demo 数据，用于研究推演与工程演示，不构成投资建议。
 
 ## 看一眼
 
@@ -39,7 +39,7 @@
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/backtest.jpg" alt="回测分析"><br><sub><b>回测分析</b>：月度调仓 walk-forward，只用当时可见数据；与 60/40、等权、纯 Risk Parity 同窗同成本对比</sub></td>
-<td width="50%"><img src="docs/images/spread.jpg" alt="利差台与风控"><br><sub><b>利差台与风控</b>：利差监控与风控闸门的触发情况</sub></td>
+<td width="50%"><img src="docs/images/spread.jpg" alt="利差台与风控"><br><sub><b>利差台与风控</b>：五个相对价值策略的状态、记分牌和独立叠加账本</sub></td>
 </tr>
 </table>
 
@@ -92,7 +92,7 @@
 
 界面支持日间/夜间主题、中英双语与移动端。用户可见的方法名只使用上表英文
 全称；行情与收益遵循红涨绿跌。普通 UI 颜色只来自 CSS 变量，ECharts 颜色统一
-使用 `frontend/src/meta.ts` 的 `SOLID` 常量。
+取自 `frontend/src/meta.ts` 的 `chartTheme()`。
 
 ## 已实现的审计与投委会能力
 
@@ -235,10 +235,11 @@ RUN_DOCKER_SMOKE=1 \
 
 ## 安全与数据
 
-- **只用合成数据**：`data/demo/` 是固定种子生成的合成行情、宏观、风险溢价与情景，CI 会逐字节验证可复现；仓库里没有任何授权数据。
+- **计算只用合成数据**：行情、宏观和风险溢价由固定种子生成，CI 逐字节验证可复现；情景是手写的日期和说明。
+  `data/demo/legacy/` 另存旧静态页的展示内容，包括标注“公开资料/新闻整理”的新闻标题和没有注明出处的行情快照：不进入计算，界面只用到其中的事件日历和问卷。
 - **仓库里没有密钥**：实验性大模型基建默认关闭，不读取 API Key、不发模型请求；需要时只从环境变量读取，Key 不进仓库。
 - **开发 API 没有认证**：只应在本机或受控环境运行；本地决策与账本写在被 Git 忽略的 `data/runs/`。
-  公网演示部署另有三道防护：决策运行和回测限流，同一来源 10 分钟最多 60 次、全站每小时最多 600 次，超限返回 429（填错参数的请求不占次数）；请求体最大 64 KB；重算排两条队，自定义回测和各页共用的默认结果互不阻塞，排队满了返回 503；决策记录最多保留 1000 份、结果账本 2000 条、回测和日更缓存各 100 份，超出后淘汰最早或最久没用的（数量上限可用环境变量 `AIC_POST_LIMIT_PER_CLIENT`、`AIC_POST_LIMIT_PER_HOUR`、`AIC_MAX_DECISION_RECORDS`、`AIC_MAX_OUTCOME_ENTRIES`、`AIC_MAX_DERIVED_RESULTS` 调整）。
+  公网演示部署另有三道防护：决策运行和回测限流，同一来源 10 分钟最多 60 次、全站每小时最多 600 次，超限返回 429（参数不合法、日期超出范围不占次数，约束无解的照算一次）；请求体最大 64 KB；重算排两条队，自定义回测和各页共用的默认结果互不阻塞，排队满了返回 503；决策记录最多保留 1000 份、结果账本 2000 条、回测和日更缓存各 100 份，超出后淘汰最早或最久没用的（数量上限可用环境变量 `AIC_POST_LIMIT_PER_CLIENT`、`AIC_POST_LIMIT_PER_HOUR`、`AIC_MAX_DECISION_RECORDS`、`AIC_MAX_OUTCOME_ENTRIES`、`AIC_MAX_DERIVED_RESULTS` 调整）。
   来源按托管平台写的 `X-Real-IP` 区分，平台用别的请求头时改 `AIC_CLIENT_IP_HEADER`；前面没有代理时这个头可以伪造，只剩全站上限兜底。
 - **模型永远不能输出权重**：即使将来接入大模型，结构化输出也只允许预定义象限、置信度、引用与叙事，失败统一降级为 `abstain`。
 
@@ -248,8 +249,8 @@ RUN_DOCKER_SMOKE=1 \
 
 | 路径 | 生命周期 |
 |---|---|
-| `data/demo/` | 固定种子的合成行情、宏观、风险溢价与情景；受 Git 管理 |
-| `data/demo/legacy/` | 从旧静态页迁移的展示 fixture，不是当前引擎数字来源 |
+| `data/demo/` | 固定种子的合成行情、宏观、风险溢价，加手写的资产表和情景；受 Git 管理 |
+| `data/demo/legacy/` | 从旧静态页迁移的展示内容，不进入计算；界面只读事件日历和问卷 |
 | `data/runs/` | 本地决策、结果账本和派生缓存；被 Git 忽略，可由引擎重算 |
 | `data/runs/llm_traces/` | 实验性模型调用 trace；默认决策路径不会生成 |
 
@@ -455,7 +456,7 @@ compose.yaml           环回端口、健康检查、只读根与命名卷
 2. 一次只交付一项能力，并沿用“一文件一防线”的测试风格。
 3. DecisionRecord 新字段必须有默认值，保证旧记录仍可加载。
 4. 前端不重算后端数字；新字符串必须进入 i18n；普通 UI 颜色使用 CSS 变量，
-   ECharts 颜色统一使用 `frontend/src/meta.ts` 的 `SOLID` 常量。
+   ECharts 颜色统一取自 `frontend/src/meta.ts` 的 `chartTheme()`。
 5. 用户可见方法名只使用五个英文全称；红涨绿跌。
 6. 功能或修复同步更新 `docs/CHANGELOG.md`，并引用真实验收测试名。
 7. 提交前依次通过 pytest、前端构建、Playwright；使用中文 commit，push 后确认

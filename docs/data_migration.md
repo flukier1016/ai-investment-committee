@@ -67,7 +67,7 @@
 新项目**不在运行时读取任何旧 HTML 或 legacy fixture 参与计算**。计算链路的
 唯一输入是 `data/demo/` 下的确定性合成数据（`market_prices.csv` / `macro.csv` /
 `erp_inputs.csv`，由 `scripts/generate_demo_data.py` 固定种子生成，含
-point-in-time 发布日）。legacy fixture 只用于展示性内容（事件日历、问卷、
-方法论文案、资讯库），页面中均标注来源。`domain/news.py` 的
+point-in-time 发布日）。legacy fixture 里只有事件日历和问卷出现在页面上，均标注来源；
+行情快照、方法论文案、资讯库等其余文件没有任何页面或接口读取。`domain/news.py` 的
 `news_asof_filter()` 只建立未来真实新闻接入前的可见性红线，本阶段不把 legacy
 资讯接入 MarketSlice、输入指纹、信号或权重链。
