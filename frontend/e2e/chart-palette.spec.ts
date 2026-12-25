@@ -168,3 +168,55 @@ test('图表的刻度文字不被画布边缘切掉', async ({ context }) => {
     }
   }))
 })
+
+/** 记下画布上每段文字画在哪里；整块清空时重新记，留下的就是最后一帧。 */
+const recordTexts = () => {
+  type Box = { text: string; left: number; right: number; top: number; bottom: number }
+  const drawn = new Map<HTMLCanvasElement, Box[]>()
+  const { fillText, clearRect } = CanvasRenderingContext2D.prototype
+  CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+    const m = this.getTransform()
+    const size = this.measureText(text)
+    const corners = [x - size.actualBoundingBoxLeft, x + size.actualBoundingBoxRight].flatMap((px) =>
+      [y - size.actualBoundingBoxAscent, y + size.actualBoundingBoxDescent].map((py) => m.transformPoint({ x: px, y: py })))
+    const [xs, ys] = [corners.map((p) => p.x), corners.map((p) => p.y)]
+    drawn.get(this.canvas)?.push({ text, left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) })
+    return fillText.call(this, text, x, y, ...rest)
+  }
+  CanvasRenderingContext2D.prototype.clearRect = function (x, y, width, height) {
+    if (width >= this.canvas.width - 1 && height >= this.canvas.height - 1) drawn.set(this.canvas, [])
+    return clearRect.call(this, x, y, width, height)
+  }
+  Object.assign(window, { chartTexts: () => [...drawn].filter(([canvas]) => canvas.isConnected).map(([, texts]) => texts) })
+}
+
+test('图表里的文字互不压住', async ({ browser }) => {
+  test.setTimeout(150_000)
+  for (const lang of ['zh', 'en']) {
+    const context = await browser.newContext()
+    await context.addInitScript((value) => localStorage.setItem('ai_committee_lang_v1', value), lang)
+    await context.addInitScript(recordTexts)
+    await Promise.all(['/cockpit', '/backtest', '/daily', '/scenarios', '/spread-desk'].map(async (path) => {
+      const page = await context.newPage()
+      await page.goto(path)
+      await expect(page.locator('.app-card canvas').first()).toBeVisible({ timeout: 45_000 })
+      for (const width of [390, 1024, 1366]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.waitForTimeout(400)
+        const { count, clashes } = await page.evaluate(() => {
+          const charts = (window as unknown as { chartTexts: () => { text: string; left: number; right: number; top: number; bottom: number }[][] }).chartTexts()
+          // 翻页图例本来就会把放不下的名字裁掉，页码（1/3）旁边的不算
+          return { count: charts.flat().length, clashes: charts.flatMap((all) => {
+            const texts = all.filter(({ text }) => !/^\d+\/\d+$/.test(text))
+            return texts.flatMap((a, i) => texts.slice(i + 1)
+              .filter((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)
+              .map((b) => `${a.text} × ${b.text}`))
+          }) }
+        })
+        expect(count, `${lang} ${path} @ ${width}px 记到了文字`).toBeGreaterThan(8)
+        expect.soft(clashes, `${lang} ${path} @ ${width}px`).toEqual([])
+      }
+    }))
+    await context.close()
+  }
+})

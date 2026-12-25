@@ -235,26 +235,28 @@ export default function SpreadDeskPage() {
                         {expanded && (
                           <tr>
                             <td colSpan={7} style={{ background: 'var(--bg)' }}>
-                              <div className="kpi-label" style={{ marginBottom: 4 }}>{t('近期交易')}</div>
-                              {s.recent_trades.length === 0 ? (
-                                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{t('近两年无成交记录')}</div>
-                              ) : (
-                                <table className="data-table" style={{ fontSize: 12 }}>
-                                  <thead>
-                                    <tr><th>{t('开仓')}</th><th>{t('平仓')}</th><th>{t('方向')}</th><th>{t('盈亏')}</th></tr>
-                                  </thead>
-                                  <tbody>
-                                    {s.recent_trades.map((tr, i) => (
-                                      <tr key={i}>
-                                        <td className="mono">{tr.opened}</td>
-                                        <td className="mono">{tr.closed ?? t('持有中')}</td>
-                                        <td>{t(tr.direction)}</td>
-                                        <td className={`mono ${tr.pnl_bps >= 0 ? 'pos' : 'neg'}`}>{fmtBps(tr.pnl_bps)}</td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              )}
+                              <div className="row-detail">
+                                <div className="kpi-label" style={{ marginBottom: 4 }}>{t('近期交易')}</div>
+                                {s.recent_trades.length === 0 ? (
+                                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>{t('近两年无成交记录')}</div>
+                                ) : (
+                                  <table className="data-table" style={{ fontSize: 12 }}>
+                                    <thead>
+                                      <tr><th>{t('开仓')}</th><th>{t('平仓')}</th><th>{t('方向')}</th><th>{t('盈亏')}</th></tr>
+                                    </thead>
+                                    <tbody>
+                                      {s.recent_trades.map((tr, i) => (
+                                        <tr key={i}>
+                                          <td className="mono">{tr.opened}</td>
+                                          <td className="mono">{tr.closed ?? t('持有中')}</td>
+                                          <td>{t(tr.direction)}</td>
+                                          <td className={`mono ${tr.pnl_bps >= 0 ? 'pos' : 'neg'}`}>{fmtBps(tr.pnl_bps)}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         )}
@@ -441,8 +443,8 @@ export default function SpreadDeskPage() {
                       <tr key={i}>
                         <td className="mono">{e.date ?? '—'}</td>
                         <td>{e.name ? t(e.name) : '—'}</td>
-                        <td className="mono">
-                          {e.days_to === undefined ? '—' : e.days_to === 0 ? t('今日') : tf(`${e.days_to} 天后`, `in ${e.days_to} days`)}
+                        <td className="mono" style={{ whiteSpace: 'nowrap' }}>
+                          {e.days_to === undefined ? '—' : e.days_to === 0 ? t('今日') : tf(`${e.days_to} 天后`, `in ${e.days_to} day${e.days_to === 1 ? '' : 's'}`)}
                         </td>
                       </tr>
                     ))}

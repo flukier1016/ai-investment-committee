@@ -208,6 +208,7 @@ export interface DecisionTraceBundle {
   input_fingerprint: string
   engine_runtime_ms: number
   code_version: string
+  engine_version: string
   created_at: string
 }
 

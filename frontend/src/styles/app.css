@@ -154,7 +154,9 @@ table.data-table th { color: var(--muted); font-weight: 600; font-size: 11.5px; 
 table.data-table tr:last-child td { border-bottom: none; }
 table.data-table tr.highlight td { background: var(--surface-cool); font-weight: 600; }
 
-.table-scroll { overflow-x: auto; }
+.table-scroll { overflow-x: auto; container-type: inline-size; }
+/* 展开行里的内容按看得见的宽度排，不跟着整张表撑宽；左右滑表格时留在原地 */
+.table-scroll .row-detail { position: sticky; left: 8px; width: calc(100cqw - 16px); }
 
 /* 手机上表格横向滚动：首列不折行并固定，滚到右边仍知道是哪一行 */
 @media (max-width: 640px) {
@@ -170,6 +172,12 @@ table.data-table tr.highlight td { background: var(--surface-cool); font-weight:
     min-width: 128px;
     max-width: 42vw;
     white-space: normal;
+  }
+  .table-scroll table.data-table.wordy .row-detail tr > :is(th, td) {
+    min-width: 0;
+    max-width: none;
+    padding-inline: 5px;
+    white-space: nowrap;
   }
 }
 

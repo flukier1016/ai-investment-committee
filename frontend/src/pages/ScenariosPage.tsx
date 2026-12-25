@@ -205,7 +205,7 @@ export default function ScenariosPage() {
       <div className="page-head">
         <div>
           <h2>{t('情景回放')}</h2>
-          <p className="page-sub">{t('选择两个时点情景，用各自 as-of 之前可见的数据重算完整决策链，严防未来数据泄漏')}</p>
+          <p className="page-sub">{t('选两个时点，各用当天能看到的数据重算整条决策链')}</p>
         </div>
         {listError ? <ScenarioListError error={listError} reload={reloadList} /> : <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
           <label className="scenario-picker">
@@ -249,10 +249,10 @@ export default function ScenariosPage() {
           <div className="app-card">
             <h3>{t('同一引擎 · 不同时点数据')}</h3>
             <p style={{ margin: '0 0 10px', fontSize: 12.5, lineHeight: 1.6, color: 'var(--muted)' }}>
-              {tf('两个情景使用完全相同的决策引擎与参数（引擎版本 ', 'Both scenarios use the exact same decision engine and parameters (engine version ')}
-              <span className="mono">{data.base.code_version}</span>
-              {tf('），差异只来自各自 as-of 时点之前可见的输入数据——输入指纹不同即为证明，任何 as-of 之后的数据都不会进入计算。',
-                '); the differences come only from inputs visible before each as-of — the differing input fingerprints prove it, and no post-as-of data ever enters the computation.')}
+              {tf('两个情景用同一组参数、同一版引擎重算（', 'Both scenarios are recomputed with the same parameters and the same engine (')}
+              <span className="mono">{data.base.engine_version} · {data.base.code_version}</span>
+              {tf('），差别只在当天能看到的数据；输入指纹不同，说明两次用的不是同一份数据。',
+                '). They differ only in the data visible on each day; the different input fingerprints show that the two runs did not use the same data.')}
             </p>
             <div className="table-scroll">
               <table className="data-table wordy">
@@ -265,7 +265,7 @@ export default function ScenariosPage() {
                     return (
                       <tr key={r}>
                         <td>{t(m?.label ?? b.scenario_id)} <span className="mono" style={{ color: 'var(--muted)' }}>{r}</span></td>
-                        <td>{fmtAsof(b.asof)}</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>{fmtAsof(b.asof)}</td>
                         <td className="mono">{b.input_fingerprint.slice(0, 12)}</td>
                         <td>{clk ? t(String(clk.values.regime ?? '—')) : '—'}</td>
                       </tr>

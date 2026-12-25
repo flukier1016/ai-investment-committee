@@ -18,6 +18,29 @@
 
 ## 未发布
 
+- **周末的决策不再倒回周五买入**：宏观数据常在周末公布，用它做的决策在结果账本里却从上周五收盘起算
+  收益；现在按下一个交易日的收盘建仓。持有期内的行情后来修订了，已解算的结果也跟着重算。
+  验收：`tests/backend/test_outcomes_committee.py::test_weekend_decision_is_bought_at_the_next_close`、
+  `tests/backend/test_outcomes_committee.py::test_revised_prices_reopen_resolved_entries`。
+
+- **缺一个读数就弃权，不再猜方向**：国债收益率缺一天，ERP 会从看多翻成看空；最近一期 PMI 缺了，整次决策
+  直接报错。现在缺哪个信号的读数，哪个信号就弃权并写进降级记录；行情有缺口则中止，写明哪天哪只。
+  验收：`tests/backend/test_property_no_lookahead.py::test_a_missing_reading_abstains_instead_of_guessing`、
+  `tests/backend/test_property_no_lookahead.py::test_a_gap_in_visible_prices_stops_the_decision`。
+
+- **历史情景的六个页面逐页查前视**：换掉或删掉情景日期之后的数据，再先打开别的情景，页面内容必须一字不差。
+  原先只查了引擎，页面取错日期不会被发现。
+  验收：`tests/backend/test_property_no_lookahead.py::test_every_page_of_a_past_scenario_ignores_later_data`。
+
+- **利差台年化和回测同一口径**：原先按每年 252 行折算，而面板一年有 261 行，还把算不出 z 的日子当成零收益，
+  盈亏都被缩小 4% 到 10%；现在按日历时间年化，从能算出 z 的那天算起。
+  验收：`tests/backend/test_spread_desk.py::test_annualised_return_follows_the_calendar`。
+
+- **手机上的英文界面不再挤作一团**：漂移归因图的类别名原先叠在一起，新增上限行的“移除”按钮被切掉，利差台展开的
+  交易明细只看得到第一列；现在都完整显示。五个图表页在中英文和三档宽度下逐页查文字有没有互相压住。
+  验收：`frontend/e2e/chart-palette.spec.ts::图表里的文字互不压住`、
+  `frontend/e2e/layout-contrast.spec.ts::手机上新增的上限行、展开的交易明细都在屏幕里`。
+
 - **观点的影响算得全、对得上**：溯源页每类资产的“净影响”原先只加直接点到这一类的观点，漏了别的观点
   按底仓比例筹资带来的挪动，滞胀情景里中国债券显示 -5.0，实际是 -3.4 个百分点；现在算上全部观点，
   并单列分摊的部分。工作台第四步的合成公式补上同一项，原来照着算权重合计不是 100%。没被采纳的观点

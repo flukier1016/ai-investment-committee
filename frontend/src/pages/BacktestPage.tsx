@@ -212,7 +212,7 @@ export default function BacktestPage() {
             </div>
 
             <div className="app-card">
-              <h3>{t('walk-forward 分折（样本外）')}</h3>
+              <h3>{t('walk-forward 逐年对比')}</h3>
               <div className="table-scroll">
                 <table className="data-table">
                   <thead>
@@ -258,14 +258,14 @@ export default function BacktestPage() {
             <div className="table-scroll">
               <table className="data-table">
                 <thead>
-                  <tr><th>{t('调仓日')}</th><th>{t('换手率')}</th><th>{t('成本')}</th><th>{t('观点条数')}</th><th>{t('宏观象限')}</th><th>{t('触发规则数')}</th></tr>
+                  <tr><th>{t('调仓日')}</th><th>{t('换手率')}</th><th>{t('成本（基点）')}</th><th>{t('观点条数')}</th><th>{t('宏观象限')}</th><th>{t('触发规则数')}</th></tr>
                 </thead>
                 <tbody>
                   {rebalanceRows.map((r) => (
                     <tr key={r.decision_id ?? r.date}>
                       <td><DecisionLink id={r.decision_id}>{fmtAsof(r.date)}</DecisionLink></td>
                       <td>{fmtPct(r.turnover)}</td>
-                      <td>{Number(r.cost_bps).toFixed(1)} {t('基点')}</td>
+                      <td>{Number(r.cost_bps).toFixed(1)}</td>
                       <td>{r.views}</td>
                       <td>{t(String(r.regime ?? '—'))}</td>
                       <td>{(r.triggered ?? []).length > 0

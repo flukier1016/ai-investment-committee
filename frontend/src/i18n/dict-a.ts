@@ -104,8 +104,8 @@ export const dictA: Record<string, string> = {
   '透明映射的风险参数对照（类型建议值 vs 当前表单值）':
     'Transparent risk-parameter mapping (type suggestion vs current form)',
   '参数': 'Parameter',
-  '类型建议值': 'Type Suggestion',
-  '当前表单值': 'Current Form',
+  '类型建议值': 'Suggested',
+  '当前表单值': 'Current',
   '应用到配置': 'Apply to Config',
   '只映射风险参数与约束，不改变任何方法的话语权':
     'Maps only risk parameters and constraints; never changes any method\'s say',

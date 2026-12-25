@@ -200,3 +200,22 @@ test('命中率还在算的时候，驾驶舱的版面已经定好', async ({ pa
   const after = (await chart.boundingBox())!
   expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y)).toBeLessThan(8)  // 数字和汉字混排，行高差几个像素
 })
+
+test('手机上新增的上限行、展开的交易明细都在屏幕里', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ai_committee_lang_v1', 'en'))
+  await page.setViewportSize({ width: 390, height: 844 })
+  /** 元素右边缘离所在卡片内容区右边缘还有多远，负数就是被切掉。 */
+  const room = (selector: string) => page.locator(selector).last().evaluate((node) => {
+    const card = node.closest('.app-card')!
+    return card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight) - node.getBoundingClientRect().right
+  })
+  await page.goto('/config')
+  await page.getByRole('button', { name: '+ Add Row' }).click()
+  await expect(page.getByRole('button', { name: /^Remove the cap for/ })).toBeVisible()
+  expect(await room('button[aria-label^="Remove the cap for"]')).toBeGreaterThanOrEqual(-0.5)
+
+  await page.goto('/spread-desk')
+  await page.locator('tbody tr[tabindex="0"]').first().click()
+  await expect(page.locator('.row-detail table')).toBeVisible()
+  expect(await room('.row-detail tbody td:last-child')).toBeGreaterThanOrEqual(-0.5)
+})

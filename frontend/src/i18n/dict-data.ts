@@ -78,21 +78,21 @@ export const dictData: Record<string, string> = {
   '沪深300 / 中证500 风格轮动比价': 'Size rotation: CSI 300 versus CSI 500',
   '中美利率期货比价（利差代理）': 'China versus US bond futures, a proxy for the rate spread',
   '工业金属对黑色系的相对强弱': 'Industrial metals versus ferrous metals',
-  '昨仓×今日收益，每个策略两腿名义合计 10% 净值，开平仓按成交名义收取 10bp，无前视':
-    'Yesterday\'s position times today\'s return; both legs of a strategy add up to 10% of NAV; 10 bp charged on traded notional; no look-ahead',
+  '当日收盘定仓并按同一收盘成交，次日起计损益；每个策略两腿名义合计 10% 净值，开平仓按成交名义收取 10bp':
+    'Positions are set and filled at the same close and earn from the next day; both legs of a strategy add up to 10% of NAV; 10 bp charged on traded notional',
   '独立叠加账本，默认不改变核心配置权重': 'a separate overlay ledger that does not change the core weights',
-  '宏观事件日历来自旧静态页迁移 fixture；策略数字由当前引擎从价格面板现算':
-    'The macro calendar is a fixture migrated from the old static page; strategy figures are computed live from the price panel',
+  '宏观事件日历来自旧版静态页；策略数字由当前引擎从价格面板现算':
+    'The macro calendar comes from an earlier static page; strategy figures are computed live from the price panel',
 
   // ---- 各页口径说明 ----
   'Demo 合成数据回测，委员会组合与基准同窗同成本口径':
     'Backtest on synthetic demo data; the committee portfolio and the benchmarks share the same window and cost basis',
-  '每个调仓日只使用截至当日收盘可见的数据，并按当日收盘价成交；分折为自然年样本外对比':
-    'Each rebalance uses only data visible at that day\'s close and trades at that close; folds compare calendar years out of sample',
+  '每个调仓日只使用截至当日收盘可见的数据，并按当日收盘价成交；参数全程固定，不逐年重新拟合':
+    'Each rebalance uses only data visible at that day\'s close and trades at that close; parameters stay fixed and are not refitted from year to year',
   'Demo 合成数据；所有数字来自 DecisionRecord 与价格面板，无 LLM 生成数字。':
     'Synthetic demo data; every figure comes from the DecisionRecord and the price panel, none from an LLM.',
-  '持有期 21 个交易日；观点命中 = P 加权超额收益方向 vs 观点倾斜方向；桶立场命中 = 桶内资产等权超额收益方向 vs 最终立场方向（中性不计）；全部由确定性代码从 point-in-time 价格解算。':
-    'Holding period: 21 trading days. A view hits when its P-weighted excess return has the same sign as its tilt. A bucket stance hits when the equal-weighted excess return of the bucket has the same sign as the stance (neutral excluded). All resolved by deterministic code from point-in-time prices.',
+  '持有期 21 个交易日，α 未扣交易成本；观点命中 = P 加权超额收益方向 vs 观点倾斜方向；桶立场命中 = 桶内资产等权超额收益方向 vs 最终立场方向（中性不计）；全部由确定性代码从 point-in-time 价格解算。':
+    'Holding period: 21 trading days; alpha is before trading costs. A view hits when its P-weighted excess return has the same sign as its tilt. A bucket stance hits when the equal-weighted excess return of the bucket has the same sign as the stance (neutral excluded). All resolved by deterministic code from point-in-time prices.',
 
   // ---- 「资产 + 上限」组合词的后半段 ----
   '明细资产上限': ' cap',

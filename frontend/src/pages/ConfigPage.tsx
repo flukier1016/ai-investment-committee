@@ -419,7 +419,7 @@ function CapsCard({
           const known = assets.find((a) => a.id === row.asset)
           const name = known ? t(known.name) : row.asset
           return (
-            <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 130px 60px', gap: 8, alignItems: 'center' }}>
+            <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 130px auto', gap: 8, alignItems: 'center' }}>
               <select style={inputStyle} aria-label={tf('设上限的资产', 'Asset to cap')} value={row.asset}
                 onChange={(e) => change(i, { asset: e.target.value })}>
                 {!known && <option value={row.asset}>{row.asset}</option>}
@@ -633,7 +633,7 @@ function QuizCard({
           </div>
           <div style={{ fontSize: 11.5, color: 'var(--muted)', margin: '6px 0 8px' }}>{t('透明映射的风险参数对照（类型建议值 vs 当前表单值）')}</div>
           <div className="table-scroll">
-            <table className="data-table" style={{ maxWidth: 480 }}>
+            <table className="data-table wordy" style={{ maxWidth: 480 }}>
               <thead>
                 <tr>
                   <th>{t('参数')}</th>

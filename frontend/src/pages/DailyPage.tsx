@@ -26,6 +26,9 @@ const subNote: CSSProperties = { fontSize: 11.5, color: 'var(--muted)', marginTo
 
 const DEFAULT_ROWS = 8
 
+/** 每个桶都要标出来，一行放不下：中英文都折成两行。 */
+const twoLines = (name: string) => name.replace(/^(中国|外国)|\s/, '$1\n')
+
 function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetOption[] }) {
   const { lang, theme } = usePrefs() // 语言/主题切换时重建 ECharts option
   const { grid, solid } = chartTheme(theme)
@@ -87,6 +90,11 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetO
   }), [data, lang, theme]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const bucketOption = useMemo<EChartsOption>(() => ({
+    // 手机和两列并排时每格只有四十来像素，放不下 Commodities 这样的长词
+    media: [{
+      query: { maxWidth: 480 },
+      option: { xAxis: { axisLabel: { fontSize: 10.5, formatter: (name: string) => twoLines(name).replace('Commodities', 'Commod-\nities') } } },
+    }],
     tooltip: {
       trigger: 'axis',
       valueFormatter: (v: unknown) => (typeof v === 'number' ? fmtPct(v, 2) : '—'),
@@ -96,8 +104,7 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetO
     xAxis: {
       type: 'category',
       data: BUCKET_ORDER.map((b) => t(BUCKET_META[b]?.label ?? b)),
-      // 每个桶都要标出来；手机上一行放不下，中英文都折成两行
-      axisLabel: { interval: 0, formatter: (name: string) => name.replace(/^(中国|外国)|\s/, '$1\n') },
+      axisLabel: { interval: 0, formatter: twoLines },
     },
     yAxis: {
       type: 'value',

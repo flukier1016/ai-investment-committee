@@ -12,8 +12,8 @@ export const dictB: Record<string, string> = {
   '✓ 通过': '✓ Passed',
 
   // ---- 情景回放 ----
-  '选择两个时点情景，用各自 as-of 之前可见的数据重算完整决策链，严防未来数据泄漏':
-    'Pick two point-in-time scenarios; the full decision chain is recomputed using only data visible before each as-of, strictly preventing look-ahead leakage',
+  '选两个时点，各用当天能看到的数据重算整条决策链':
+    'Pick two dates; the full decision chain is recomputed for each with only the data visible on that day',
   '基准情景 base': 'Base scenario',
   '对比情景 other': 'Other scenario',
   'Demo 演示数据 · 非投资建议 · 两个情景由同一决策引擎重算，仅输入数据的可见时点不同':
@@ -63,7 +63,7 @@ export const dictB: Record<string, string> = {
   '年化换手率（双边）': 'Annualized Turnover (Two-Way)',
   '单次调仓平均换手（权重稳定性）': 'Avg Turnover per Rebalance (weight stability)',
   '单边交易成本': 'One-Way Trading Cost',
-  'walk-forward 分折（样本外）': 'Walk-Forward Folds (Out-of-Sample)',
+  'walk-forward 逐年对比': 'Walk-Forward, Year by Year',
   '年份': 'Year',
   '委员会年化': 'Committee Ann.',
   '等权年化': 'Equal-Weight Ann.',
@@ -75,7 +75,7 @@ export const dictB: Record<string, string> = {
   '显示全部': 'Show all',
   '调仓日': 'Rebalance Date',
   '换手率': 'Turnover',
-  '成本': 'Cost',
+  '成本（基点）': 'Cost (bp)',
   '观点条数': 'Views',
   '触发规则数': 'Rules Triggered',
 
