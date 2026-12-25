@@ -35,7 +35,7 @@
 <table>
 <tr>
 <td width="50%"><img src="docs/images/overview.jpg" alt="总览"><br><sub><b>总览</b>：最新决策批次、风险预算使用率、五大类与七桶目标权重、风控触发</sub></td>
-<td width="50%"><img src="docs/images/cockpit.jpg" alt="组合驾驶舱"><br><sub><b>组合驾驶舱</b>：权重、观点和风险贡献放在一屏对照</sub></td>
+<td width="50%"><img src="docs/images/cockpit.jpg" alt="组合驾驶舱"><br><sub><b>组合驾驶舱</b>：净值走势、权重漂移、事件日历和决策命中率放在一屏</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/backtest.jpg" alt="回测分析"><br><sub><b>回测分析</b>：月度调仓 walk-forward，只用当时可见数据；与 60/40、等权、纯 Risk Parity 同窗同成本对比</sub></td>
@@ -51,7 +51,7 @@
 | 方法 | 职责 | 层级 |
 |---|---|---|
 | Risk Parity | 唯一战略底仓：风险预算、桶内逆波动率和约束投影 | 战略 |
-| Time Series Momentum | 以多周期价格趋势形成方向明确、可弃权的战术信号 | 战术 |
+| Time Series Momentum | 以 12-1 价格动量（按 60 日波动率标准化）形成方向明确、可弃权的战术信号 | 战术 |
 | Merrill Lynch Investment Clock | 以 point-in-time 增长与通胀状态形成宏观象限观点 | 战术 |
 | Equity Risk Premium | 以股债风险溢价分位形成相对价值观点 | 战术 |
 | Black-Litterman Model | 将战略先验与标准化观点融合为后验收益及权重贡献 | 融合 |
@@ -65,7 +65,7 @@
 ### 不可破坏的确定性承诺
 
 - 所有数字由确定性代码计算；模型只能输出枚举、置信度档位或叙事。
-- 相同数据指纹和配置指纹必须生成相同 `decision_id`。
+- 数据指纹、配置指纹、情景和 as-of 日期都相同时，必须生成相同的 `decision_id`。
 - 27 项明细资产、7 个资产桶、5 大类权重分别严格加总为 1。
 - 每桶满足 `prior + Σ观点贡献 + guardrail = target` 的预算中性闭合。
 - `Q` 锚定先验隐含收益 `π`；观点方向与最终贡献方向一致；单观点倾斜执行

@@ -1,6 +1,9 @@
 # 资产配置方法论优化方案 V5（实施规格）
 
 > 状态：Delivery Candidate，尚未替代 V3 权威规格。
+> 实施状态（2026-12-25 对照代码）：**尚未实施**。Bounded Risk Parity、四环境均衡、黄金
+> 防御子袖、压力协方差、数据质量门禁、`fingerprint_v2`、统一 ConstraintSet、杠杆与信用复制
+> 在代码里都没有；当前引擎仍是四大类风险预算 ERC + 桶内逆波动率，约束见 `domain/guardrails.py`。
 > 文档方法版本：5.1.0。V4.2 的固收真实风险与约束释放框架继续有效。
 > 目标读者：负责修改战略底仓、风控投影、配置契约和回测门禁的工程 Agent。
 > 核心目标：解决低波动中国债券吸收过多资本、商品风险源过度合并、黄金被工业品信号稀释、权益资本权重长期过低，以及名义敞口与资金占用混为一谈的问题。
@@ -154,7 +157,7 @@ effective_cap = min(governance_cap, profile_cap, asset_specific_cap)
 
 ### 3.6 三只中国债券不是三个独立风险来源
 
-`tbond_fut`、`cgb_1_3`、`credit_aaa` 虽是三个资产 ID，但主要共同暴露于中国利率曲线；信用债只是在共同久期之外增加信用利差与流动性暴露。按资产数或桶内逆波动率分配，会把“多了两个载体”误判成“多了两个独立风险机会”。
+`cgb10y_fut`、`cgb_1_3`、`aaa_cp_3y` 虽是三个资产 ID，但主要共同暴露于中国利率曲线；信用债只是在共同久期之外增加信用利差与流动性暴露。按资产数或桶内逆波动率分配，会把“多了两个载体”误判成“多了两个独立风险机会”。
 
 V5 必须同时维护：
 
@@ -683,7 +686,7 @@ currency               主动外汇风险
 
 风险家族固定为 `growth`、`duration`、`credit`、`real_asset_inflation`、`monetary_gold` 和 `currency`。`energy/industrial_metals/ferrous_cycle/silver_hybrid` 同属 `real_asset_inflation`，但保留独立来源；`monetary_gold` 必须是单独家族。黄金不得并入 `real_asset_inflation`，白银不得并入 `monetary_gold`。
 
-`credit_aaa` 可以在 `B` 中同时加载中国 duration、growth 和 credit spread，但 `cn_credit` 不是独立环境锚。信用工具若被选作实现载体，必须把其资本和风险按复制系数回充到已经存在的 duration/growth 来源；未被复制部分只能进入有独立主动风险限额的 spread overlay。`tbond_fut` 与 `cgb_1_3` 同属 `cn_duration`，增加第二只同类债券不会增加新的资本风险源。WTI 与 Brent 同属 `energy`，不会取得两份来源预算；铜和螺纹因经济驱动不同分别进入 `industrial_metals` 与 `ferrous_cycle`。
+`aaa_cp_3y` 可以在 `B` 中同时加载中国 duration、growth 和 credit spread，但 `cn_credit` 不是独立环境锚。信用工具若被选作实现载体，必须把其资本和风险按复制系数回充到已经存在的 duration/growth 来源；未被复制部分只能进入有独立主动风险限额的 spread overlay。`cgb10y_fut` 与 `cgb_1_3` 同属 `cn_duration`，增加第二只同类债券不会增加新的资本风险源。WTI 与 Brent 同属 `energy`，不会取得两份来源预算；铜和螺纹因经济驱动不同分别进入 `industrial_metals` 与 `ferrous_cycle`。
 
 主风险源由版本化 universe 元数据决定，层次聚类只做反证诊断：若经验相关簇长期与元数据严重冲突，触发人工复核；禁止每月根据聚类结果自动改标签，造成结构漂移。
 
@@ -756,7 +759,7 @@ N_eff_source      = exp(-Σ c_g ln(c_g))
 
 以当前三只中国债为例，方法链必须产生以下效果：
 
-1. `tbond_fut` 与 `cgb_1_3` 共享中国曲线 level/slope 风险，不能因为有两个资产 ID 获得两份环境预算；`credit_aaa` 的共同久期和额外信用风险通过 `B` 同时体现。
+1. `cgb10y_fut` 与 `cgb_1_3` 共享中国曲线 level/slope 风险，不能因为有两个资产 ID 获得两份环境预算；`aaa_cp_3y` 的共同久期和额外信用风险通过 `B` 同时体现。
 2. 曲线、信用和流动性情景会把估值平滑遗漏的尾部损失补进 `Σ_method`，不再把“近期净值平稳”直接解释为“几乎无风险”。
 3. 无杠杆模式先固定四环境资本，低波 duration 不能再通过跨环境 ERC 吞噬增长和通胀环境的资本；增长下行和通胀下行虽共用久期，但共享同一 `cn_duration` 来源，不被报告成两个独立机会。
 4. 信用债不再因平滑价格获得独立环境预算；只有完成因子复制后才能占用并替换既有 duration/growth 预算。

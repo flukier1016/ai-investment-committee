@@ -15,7 +15,7 @@ Risk Parity（唯一战略底仓）
 ```
 
 - 仓库：`flukier1016/ai-investment-committee`（GitHub，main 分支直接开发，CI 必须绿）
-- 运行：`make install && make dev`（后端 :8000，前端 :5173）；`make test`（后端 61 项）；`make e2e`（Playwright 24 项）
+- 运行：`make install && make dev`（后端 :8000，前端 :5173）；`make test`（后端）；`make e2e`（Playwright）
 - 技术栈：FastAPI + NumPy/SciPy/CVXPY + Pydantic v2 / React + Vite + TS + ECharts / uv + npm
 
 ## 二、铁律（违反任何一条 = 改动不合格）
@@ -28,7 +28,8 @@ Risk Parity（唯一战略底仓）
    逐字节相同的结果。CI 里有专门断言。不要在计算链路引入时钟、随机数、字典序
    不稳定的迭代。
 3. **闭合不可破**：27 资产权重和=1；聚合到 7 桶=1；聚合到 5 大类=1；
-   每桶 `prior + Σ观点段 + 风控段 = target`（容差 1e-6）。舍入用最大余数法归还残差。
+   每桶 `prior + Σ观点段 + 风控段 = target`（容差 1e-6）。舍入先四舍五入，再把残差交给仍有余量的
+   最大权重资产，不越过任何上下限（`guardrails.round_within_constraints`）。
 4. **展示层五个方法名只用英文全称**：Risk Parity / Time Series Momentum /
    Merrill Lynch Investment Clock / Equity Risk Premium / Black-Litterman Model。
    可见区域出现 CTA/TSMOM/ERP/BL 缩写即验收不通过（e2e 有断言）。
@@ -80,8 +81,8 @@ frontend/src/
   pages/TracePage.tsx   旗舰页（~1200 行）：三层看板+血缘抽屉+技术工作台+正反检验
   prefs.tsx / i18n/     主题+语言（langNow 必须渲染期同步，见文件内注释）
   meta.ts               方法/桶/大类色板与语言感知格式化器
-tests/backend/          61 项：一文件一防线，文件头注释写明防什么事故
-frontend/e2e/           24 项 Playwright（webServer 自动拉起前后端）
+tests/backend/          一文件一防线，文件头注释写明防什么事故
+frontend/e2e/           Playwright（webServer 自动拉起前后端）
 scripts/generate_demo_data.py   固定种子合成数据（改动后必须重跑并提交 CSV，CI 会 diff）
 ```
 
@@ -96,7 +97,7 @@ scripts/generate_demo_data.py   固定种子合成数据（改动后必须重跑
   不要改回 `(prob−0.5)`——会导致观点方向反转（历史 bug）。
 - **Q 必须锚定 π**：绝对观点 Q = P·π + 倾斜；裸 Q 会让"看多但低于均衡收益"
   的观点实际做空。
-- **落库舍入**：权重 6 位小数 + 最大余数法；桶/大类从舍入后明细聚合。
+- **落库舍入**：权重 6 位小数，残差只给有余量的资产；桶/大类从舍入后明细聚合。
 - **并发写文件**：唯一临时名 + os.replace，已有回归测试。
 - **前端语言切换**：`prefs.tsx` 的 `langNow = lang` 必须在 Provider 渲染期执行
   （useEffect 太晚，子组件会用旧语言渲染）。
@@ -107,14 +108,17 @@ scripts/generate_demo_data.py   固定种子合成数据（改动后必须重跑
 
 ## 六、每次改动的交付门禁
 
-1. `cd backend && uv run pytest ../tests/backend -q` → 全绿（当前 61 项）
+1. `cd backend && uv run pytest ../tests/backend -q` → 全绿
 2. `cd frontend && npm run build` → 零错误
-3. `cd frontend && npx playwright test` → 全绿（当前 24 项；需先无 8000/5173 占用）
+3. `cd frontend && npx playwright test` → 全绿（需先无 8000/5173 占用）
 4. 新功能 → 新增对应测试（沿用「一文件一防线 + 头注释写防什么」风格）
 5. commit 信息中文、说清动机与影响面；push 后确认 GitHub Actions 三个 job 绿
 6. 引擎行为变化 → 同步更新 `docs/architecture.md`；UI 字符串变化 → 补 i18n 词条
 
 ## 七、待迭代任务清单（按优先级，来自 TradingAgents 差距分析）
+
+第 1 至 8 项已完成，验收测试见 `docs/CHANGELOG.md`；下面保留原文作设计依据。
+待做的是第 9 项（接入真实 LLM），目前 `services/llm_views.py` 仍是弃权桩。
 
 ### 中优先（建议按序做）
 
@@ -158,12 +162,12 @@ scripts/generate_demo_data.py   固定种子合成数据（改动后必须重跑
   **多 agent 自由文本辩论 / LLM 反思记忆 / LangGraph checkpoint——永远不做**
   （V3 第七节点名的注入攻击面；我们的幂等指纹已是更彻底的可恢复性）。
 
-## 八、当前状态快照（2026-07-11）
+## 八、当前状态快照（2026-12-25）
 
-- 后端 61 测试 / e2e 24 / CI 三 job 全绿（跑过 3 次，修掉 2 个并发竞态）
+- 后端 417 项通过、1 项跳过（Docker 冒烟，需 `RUN_DOCKER_SMOKE=1`）；e2e Binary 项
 - 已完成：九模块前端、三层溯源旗舰页、技术工作台计算流水线、日/夜主题、
-  中英双语、决策-结果闭环账本（回测 55 期回填：TSMOM 51.7%、Clock 55.7%、
-  ERP 50%、象限 57.4% 命中，月均 α +26bp）、委员会正反检验、类型化数据错误、
+  中英双语、决策-结果闭环账本（回测 54 期回填：TSMOM 51.5%、Clock 54.9%、
+  ERP 51.4%、象限 56.6% 命中，月均相对等权 α +27.5bp）、委员会正反检验、类型化数据错误、
   分级降级、LLM 契约预埋、CI 确定性断言
 - 数据为固定种子合成（2020-01~2026-07，8 段 regime），改生成器必须同步提交 CSV
 - 另一个仓库 `flukier1016/asset-allocation-kb` 是本项目的前身+知识库，

@@ -73,27 +73,29 @@ backend/app/api       FastAPI 端点
 backend/app/cli.py    Typer 直调命令行（run/backtest/trace/report）
 backend/app/llm       固定 provider 注册表 / 惰性 transport / 内容寻址 trace
 backend/app/schemas   Pydantic 数据契约（TracedSignal/View/DecisionRecord/Config）
-backend/app/services  DecisionRecord 存储 / bundle 组装 / 决策纪要 / 周报
+backend/app/services  DecisionRecord 存储 / 按编号重放 / bundle 组装 / 结果账本 / 决策纪要 / 周报
 Dockerfile/compose     Node 构建 + Python/uv 非 root 单服务及运行卷
 data/demo             Demo 输入与情景（+ legacy/ 旧页迁移 fixture）
 data/runs             运行期决策记录与派生缓存（gitignore，可重算）
 frontend/src/pages    9 个模块页面（TracePage 为旗舰）
-tests/backend         15 项核心验收 + API 测试
-tests/e2e             Playwright 交互测试
-scripts               Demo 数据生成器 / 旧页数据抽取器
+tests/backend         后端验收测试，一个文件守一道防线
+frontend/e2e          Playwright 交互、版面与对比度测试
+scripts               Demo 数据生成器 / 旧页数据抽取器 / 接口样例导出
 docs                  本文档、数据迁移说明、API 样例
 ```
 
 ## API
 
 交互式文档：后端启动后访问 `http://localhost:8000/docs`。
-真实响应样例：`docs/api_samples/*.json`。
+真实响应样例：`docs/api_samples/*.json`，由 `scripts/export_api_samples.py` 导出，
+`test_api_samples.py` 核对样例与当前接口一致。
 
 | 端点 | 用途 |
 |---|---|
 | POST /api/decisions/run | 执行完整链路，落 DecisionRecord，返回 DecisionTraceBundle |
 | GET /api/decisions[/{id}[/record]] | 决策索引 / bundle / 原始记录 |
 | GET /api/decisions/{id}/report | 从不可变记录导出确定性 Markdown 决策纪要 |
+| GET /api/outcomes | 决策-结果闭环账本（命中率、相对等权与 60/40 的 α） |
 | GET /api/overview · /api/cockpit | 总览 / 驾驶舱（与溯源同数据源） |
 | POST /api/backtest/run | walk-forward 回测（按配置指纹缓存） |
 | GET /api/daily | 日更模拟（免交易带） |
@@ -111,9 +113,10 @@ docs                  本文档、数据迁移说明、API 样例
 
 `invest` 由 `backend/pyproject.toml` 注册到 `app.cli:app`。`run` 与 API 使用同一
 pipeline、原子存储与结果账本生命周期，`backtest` 直调 walk-forward
-回测；两者都不通过 HTTP。`trace` 和 `report` 只读已落库的不可变
-`DecisionRecord`，前者按桶归因 → 观点 → 信号 → 输入哈希下钻，后者
-原样复用确定性 Markdown 纪要，两者都不重查行情或重跑引擎。
+回测；两者都不通过 HTTP。`trace` 按桶归因 → 观点 → 信号 → 输入哈希下钻，
+`report` 原样复用确定性 Markdown 纪要，两者都先读已落库的不可变
+`DecisionRecord`。没有落库的编号由 `services/replay.py` 重放：先核对编号与当前
+数据、默认配置一致，再重跑引擎原样算回；核对不上就报错，不拿别的结果顶替。
 
 ## 容器化
 
@@ -194,7 +197,7 @@ prompt SHA、response schema SHA 与允许引用集合共同做 canonical SHA-25
 1. **决策-结果闭环账本**（`services/outcomes.py`，`GET /api/outcomes`）：
    pending→resolved 生命周期；到期用 point-in-time 价格解算实现收益、
    vs 等权/60·40 α、逐观点方向命中（P 加权超额收益方向 vs 观点倾斜方向）、
-   五档桶立场方向命中（中性不计分）与象限命中；回测 55 期一键回填。
+   五档桶立场方向命中（中性不计分）与象限命中；回测各期一键回填（当前 54 期）。
    账本读-改-原子替换全段由线程锁 + Unix 文件锁串行化，防止并发不同决策
    相互覆盖。对应 V3 7.4 outcomes analysis。
 2. **委员会正反检验**（`services/committee.py`，bundle.committee_review）：
