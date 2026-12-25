@@ -67,7 +67,7 @@ export const api = {
   overview: (scenario: string) => get<Record<string, any>>(`/api/overview?scenario_id=${scenario}`),
   cockpit: (scenario: string) => get<Record<string, any>>(`/api/cockpit?scenario_id=${scenario}`),
   backtest: (config?: AllocationConfig | null) =>
-    post<Record<string, any>>('/api/backtest/run', { scenario_id: 'recovery_2026', config: config ?? undefined }),
+    post<Record<string, any>>('/api/backtest/run', { config: config ?? undefined }),
   daily: (scenario: string) => get<Record<string, any>>(`/api/daily?scenario_id=${scenario}`),
   weekly: (scenario: string) => get<Record<string, any>>(`/api/weekly-report?scenario_id=${scenario}`),
   outcomes: (scenario: string) => get<Record<string, any>>(`/api/outcomes?backfill=true&scenario_id=${scenario}`),

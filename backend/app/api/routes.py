@@ -3,30 +3,32 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from bisect import bisect_right
+from collections.abc import Callable
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
 import pandas as pd
-from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
 from ..domain import universe
 from ..domain.backtest import run_backtest
 from ..domain.daily import run_daily
 from ..domain.market_data import _prices, load_slice, trading_dates
-from ..domain.pipeline import run_decision_cached
+from ..domain.pipeline import config_digest, run_decision_cached
 from ..domain.spread_desk import desk_report
 from ..domain.versioning import result_cache_key
 from ..schemas.config import AllocationConfig
 from ..schemas.decision import DecisionRecord
-from ..services import outcomes, store
+from ..services import outcomes, replay, store
 from ..services.bundle import to_bundle
-from ..services.replay import replay
 from ..services.report import write_decision_report
 from ..services.weekly import build_weekly
+from .guard import charge, printable
 
 router = APIRouter(prefix="/api")
 
@@ -55,9 +57,32 @@ def _legacy(name: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-class RunRequest(BaseModel):
-    scenario_id: str = Field(default="recovery_2026", max_length=64)
+class BacktestRequest(BaseModel):
+    """不认识的字段照旧忽略，但在响应的 ignored_fields 里列出来。
+
+    写错名字的参数原先悄悄不生效，看结果还以为已经按新参数算了。
+    """
     config: AllocationConfig | None = None
+    _ignored: list[str] = PrivateAttr(default_factory=list)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _note_unknown_fields(cls, data, handler):
+        request = handler(data)
+        if isinstance(data, dict):
+            config = data.get("config")
+            unknown = [k for k in data if k not in cls.model_fields]
+            if isinstance(config, dict):
+                unknown += [f"config.{k}" for k in config if k not in AllocationConfig.model_fields]
+            request._ignored = [printable(name)[:60] for name in unknown[:20]]
+        return request
+
+    def answer(self, payload: dict) -> dict:
+        return {**payload, "ignored_fields": self._ignored} if self._ignored else payload
+
+
+class RunRequest(BacktestRequest):
+    scenario_id: str = Field(default="recovery_2026", max_length=64)
     asof: str | None = None
 
     @field_validator("asof")
@@ -86,19 +111,27 @@ def _events(asof: str) -> list[dict]:
 
 
 def _record(decision_id: str) -> DecisionRecord:
-    """先查落库记录；没有就尝试按编号重放（回测、日更展示的编号都不逐条落库）。"""
     try:
-        record = store.get(decision_id) or replay(
-            decision_id, {s["id"] for s in _scenarios()["scenarios"]})
-    except (ValidationError, UnicodeError) as exc:
+        record = replay.load(decision_id, {s["id"] for s in _scenarios()["scenarios"]})
+    except (OSError, ValueError) as exc:
         raise HTTPException(500, "决策记录文件损坏，无法解析") from exc
     if record is None:
-        raise HTTPException(404, "决策记录不存在")
+        raise HTTPException(404, "决策记录不存在：编号有误，或自定义参数的旧结果已被清理")
     return record
 
 
+def _persist(write: Callable, *args):
+    """落库、记账这类写盘步骤：磁盘满或只读时只记日志，算出来的结果照常返回。"""
+    try:
+        return write(*args)
+    except OSError as exc:
+        logging.getLogger(__name__).warning("%s 写不进磁盘：%s", write.__name__, exc)
+        return None
+
+
 @router.get("/health")
-def health() -> dict:
+async def health() -> dict:
+    """async：不占线程池，别的请求都在排队算数时，健康检查照样答得上来。"""
     return {"status": "ok", "mode": "demo"}
 
 
@@ -130,18 +163,20 @@ def config_defaults() -> dict:
 
 
 @router.post("/decisions/run")
-def run(req: RunRequest) -> dict:
+def run(req: RunRequest, request: Request) -> dict:
     scenario = _scenario(req.scenario_id)
     config = req.config or AllocationConfig()
     asof = req.asof or scenario["asof"]
     if pd.Timestamp(asof) > trading_dates()[-1]:
         raise HTTPException(400, "as-of 超出数据范围")
+    charge(request)
+    record = run_decision_cached(req.scenario_id, asof, config)
     # 不可变记录已存在时，以落库版本为准；避免 schema 演进后
     # 同一 decision_id 的 POST 新内存结果与随后 GET 旧记录不一致。
-    record = store.save(run_decision_cached(req.scenario_id, asof, config))
-    outcomes.store_pending(record)
-    outcomes.resolve_pending()
-    return to_bundle(record)
+    record = _persist(store.save, record) or record
+    _persist(outcomes.store_pending, record)
+    _persist(outcomes.resolve_pending)
+    return req.answer(to_bundle(record))
 
 
 @router.get("/decisions")
@@ -172,7 +207,7 @@ def overview(scenario_id: str = "recovery_2026") -> dict:
     scenario = _scenario(scenario_id)
     config = AllocationConfig()
     record = run_decision_cached(scenario_id, scenario["asof"], config)
-    record = store.save(record)
+    record = _persist(store.save, record) or record
     bundle = to_bundle(record)
     daily = run_daily(scenario["asof"], config)
     return {
@@ -268,8 +303,12 @@ def cockpit(scenario_id: str = "recovery_2026") -> dict:
 
 
 @router.post("/backtest/run")
-def backtest(req: RunRequest) -> dict:
-    return run_backtest(req.config or AllocationConfig())
+def backtest(req: BacktestRequest, request: Request) -> dict:
+    config = req.config or AllocationConfig()
+    charge(request)
+    if config != AllocationConfig():
+        _persist(replay.remember_config, config, config_digest(config))
+    return req.answer(run_backtest(config))
 
 
 @router.get("/daily")
@@ -307,8 +346,8 @@ def outcomes_view(scenario_id: str = "recovery_2026", backfill: bool = False) ->
     """
     scenario = _scenario(scenario_id)
     if backfill:
-        outcomes.backfill_from_backtest(AllocationConfig())
-    outcomes.resolve_pending()
+        _persist(outcomes.backfill_from_backtest, AllocationConfig())
+    _persist(outcomes.resolve_pending)
     return {"asof": scenario["asof"], "sample": "默认配置逐期回测",
             **outcomes.summarize(mode="backtest", asof=scenario["asof"])}
 
@@ -320,7 +359,7 @@ def compare(base: str = "recovery_2026", other: str = "stagflation_2022") -> dic
     for key, sid in [("base", base), ("other", other)]:
         sc = _scenario(sid)
         record = run_decision_cached(sid, sc["asof"], config)
-        record = store.save(record)
+        record = _persist(store.save, record) or record
         res[key] = to_bundle(record)
     diff = {b: round(res["base"]["bucket_weights"][b] - res["other"]["bucket_weights"][b], 6)
             for b in res["base"]["bucket_weights"]}

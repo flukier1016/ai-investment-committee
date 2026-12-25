@@ -16,7 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse, Response
 from starlette.types import Scope
 
-from .api.guard import BodyLimit, client_id, compute_gate
+from .api.guard import BodyLimit, printable
 from .api.routes import router
 from .domain.guardrails import InfeasibleConstraintsError
 from .domain.market_data import DataError
@@ -62,7 +62,8 @@ app.include_router(router)
 @app.exception_handler(RequestValidationError)
 async def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
     """只回位置和原因，不回显原始输入：输入可能是 NaN（无法写进 JSON）或整段大文本。"""
-    detail = [{"loc": e["loc"], "msg": e["msg"].removeprefix("Value error, "), "type": e["type"]}
+    detail = [{"loc": [printable(part) if isinstance(part, str) else part for part in e["loc"]],
+               "msg": printable(e["msg"].removeprefix("Value error, ")), "type": e["type"]}
               for e in exc.errors()[:20]]
     return JSONResponse({"detail": detail}, status_code=422)
 
@@ -80,16 +81,6 @@ app.add_exception_handler(DataError, _typed_error(400, ""))  # 用具体子类�
 app.add_exception_handler(InfeasibleConstraintsError, _typed_error(400, "InfeasibleConstraints"))
 app.add_exception_handler(DecisionIdCollision, _typed_error(409, "DecisionIdCollision"))
 app.add_exception_handler(Busy, _typed_error(503, "Busy", {"Retry-After": "10"}))
-
-
-@app.middleware("http")
-async def limit_compute_posts(request: Request, call_next):
-    """计算类 POST（决策运行、回测）限流：公网演示时防止被反复触发占满算力。"""
-    if request.method == "POST" and request.url.path.startswith("/api/"):
-        why = compute_gate.take(client_id(request.headers, request.client.host if request.client else None))
-        if why:
-            return JSONResponse({"detail": why}, status_code=429, headers={"Retry-After": "60"})
-    return await call_next(request)
 
 
 app.add_middleware(BodyLimit, limit=MAX_BODY_BYTES)  # 最后添加，位于最外层

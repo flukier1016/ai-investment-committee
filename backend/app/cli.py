@@ -27,8 +27,7 @@ from .domain.pipeline import run_decision_cached
 from .domain.stance import resolve_bucket_stances
 from .schemas.config import AllocationConfig
 from .schemas.decision import DecisionRecord, TracedSignal, View
-from .services import outcomes, store
-from .services.replay import replay
+from .services import outcomes, replay, store
 from .services.report import write_decision_report
 
 
@@ -78,7 +77,7 @@ def _scenario_catalog() -> dict:
 
 def _resolve_run_inputs(scenario: str | None, asof: str | None) -> tuple[str, str]:
     catalog = _scenario_catalog()
-    scenario_id = scenario or catalog.get("default_scenario")
+    scenario_id = catalog.get("default_scenario") if scenario is None else scenario
     definitions = {
         item.get("id"): item
         for item in catalog.get("scenarios", [])
@@ -87,7 +86,7 @@ def _resolve_run_inputs(scenario: str | None, asof: str | None) -> tuple[str, st
     if scenario_id not in definitions:
         available = "、".join(definitions) or "无"
         _fail(f"未知情景 {scenario_id!r}；可选：{available}")
-    selected_asof = asof or definitions[scenario_id].get("asof")
+    selected_asof = definitions[scenario_id].get("asof") if asof is None else asof
     if not isinstance(selected_asof, str):
         _fail(f"情景 {scenario_id!r} 缺少有效 as-of", code=1)
     return str(scenario_id), _validate_asof(selected_asof)
@@ -115,10 +114,9 @@ def _validate_decision_id(decision_id: str) -> str:
 def _load_record(decision_id: str) -> DecisionRecord:
     decision_id = _validate_decision_id(decision_id)
     try:
-        # 回测、日更、周报展示的编号不逐条落库：默认配置的决策按编号重放
-        record = store.get(decision_id) or replay(
+        record = replay.load(
             decision_id, {item["id"] for item in _scenario_catalog().get("scenarios", [])})
-    except (OSError, UnicodeError, ValidationError) as exc:
+    except (OSError, ValueError) as exc:
         _fail(f"决策记录损坏或不可读（{type(exc).__name__}）", code=1)
     if record is None:
         _fail(f"决策记录不存在：{decision_id}")
@@ -476,9 +474,14 @@ def run_command(
         generated = run_decision_cached(scenario_id, decision_asof, AllocationConfig())
     except (DataError, InfeasibleConstraintsError) as exc:
         _fail(f"决策引擎中止（{type(exc).__name__}）：{exc}", code=1)
-    record = store.save(generated)
-    outcomes.store_pending(record)
-    outcomes.resolve_pending()
+    try:
+        record = store.save(generated)
+        outcomes.store_pending(record)
+        outcomes.resolve_pending()
+    except store.DecisionIdCollision as exc:
+        _fail(str(exc), code=1)
+    except OSError as exc:
+        _fail(f"结果写不进 {store.RUNS}：{exc}", code=1)
     _print_run_summary(record)
 
 

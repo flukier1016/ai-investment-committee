@@ -39,6 +39,15 @@ class AllocationConfig(BaseModel):
     # 明细资产风险敞口上限（万元），键为资产 id；缺省时使用 single_asset_cap，填 0 表示剔除
     risk_caps_wan: dict[str, float] = Field(default_factory=dict)
 
+    @field_validator("*", mode="before")
+    @classmethod
+    def _no_booleans(cls, value: object) -> object:
+        """true 会被当成数字 1 收下：本金填 true 就成了 1 元，还能算出一份正常的结果。"""
+        for item in value.values() if isinstance(value, dict) else (value,):
+            if isinstance(item, bool):
+                raise ValueError("应为数值或文字，不能是 true/false")
+        return value
+
     @field_validator("risk_caps_wan")
     @classmethod
     def _known_assets_only(cls, caps: dict[str, float]) -> dict[str, float]:

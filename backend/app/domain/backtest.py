@@ -112,9 +112,10 @@ def _metrics(nav: pd.Series, cash_nav: pd.Series) -> dict:
 
 
 def run_backtest(config: AllocationConfig) -> dict:
-    from ..services.store import derived
-    return derived(result_cache_key("backtest", config.fingerprint_payload()),
-                   lambda: _compute(config))
+    from ..services import store
+    return store.derived(result_cache_key("backtest", config.fingerprint_payload()),
+                         lambda: _compute(config),
+                         store.SHARED if config == AllocationConfig() else store.CUSTOM)
 
 
 def _compute(config: AllocationConfig) -> dict:

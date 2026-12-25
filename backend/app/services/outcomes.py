@@ -19,7 +19,6 @@ import json
 import logging
 import os
 import threading
-import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -39,7 +38,10 @@ from ..domain.stance import (
     resolve_bucket_stances,
     stance_direction,
 )
+from ..domain.versioning import result_cache_key
+from ..schemas.config import AllocationConfig
 from ..schemas.decision import DecisionRecord
+from . import store
 
 ROOT = Path(__file__).resolve().parents[3]
 OUTCOMES_PATH = ROOT / "data" / "runs" / "outcomes.json"
@@ -75,27 +77,42 @@ def _outcomes_lock():
 
 
 def _atomic_write(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # 唯一临时名：固定名会被并发写者互相 os.replace 掉（CI 竞态回归）
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    store.atomic_write(path, json.dumps(payload, ensure_ascii=False, indent=1))
 
 
 def _load() -> dict:
-    """读账本（调用方持锁）。文件损坏时改名留证再从空账本开始，绝不静默覆盖。"""
+    """读账本（调用方持锁）。文件损坏时改名留证再从空账本开始，绝不静默覆盖。
+
+    整份能读、个别条目坏了就只跳过那几条：一条坏数据不该让命中率页面和决策运行一直报错。
+    """
+    log = logging.getLogger(__name__)
     try:
         data = json.loads(OUTCOMES_PATH.read_text(encoding="utf-8"))
         if isinstance(data, dict) and isinstance(data.get("entries"), dict):
+            bad = [key for key, entry in data["entries"].items() if not _is_readable(entry)]
+            for key in bad:
+                del data["entries"][key]
+            if bad:
+                log.warning("结果账本有 %d 条读不懂，已跳过：%s", len(bad), "、".join(bad[:3]))
             return data
     except FileNotFoundError:
         return {"entries": {}}
-    except ValueError:  # 不是合法 JSON 或 UTF-8
+    except (ValueError, RecursionError):  # 不是合法 JSON 或 UTF-8，或嵌套过深
         pass
     kept = OUTCOMES_PATH.with_name(f"{OUTCOMES_PATH.name}.corrupt")
     os.replace(OUTCOMES_PATH, kept)
-    logging.getLogger(__name__).warning("结果账本损坏，已另存为 %s 并重新开始", kept.name)
+    log.warning("结果账本损坏，已另存为 %s 并重新开始", kept.name)
     return {"entries": {}}
+
+
+def _is_readable(entry: object) -> bool:
+    """解算或统计必须用到的字段都在、类型都对。旧条目缺立场、依据、模式不算坏。"""
+    if not isinstance(entry, dict):
+        return False
+    needed = {"decision_id": str, "scenario_id": str, "asof": str}
+    needed |= ({"alpha_vs_equal": (int, float), "alpha_vs_6040": (int, float)}
+               if entry.get("status") == "resolved" else {"target_weights": dict, "views": list})
+    return all(isinstance(entry.get(key), kind) for key, kind in needed.items())
 
 
 def _trim(entries: dict[str, dict]) -> None:
@@ -317,14 +334,32 @@ def resolve_pending() -> int:
     return resolved
 
 
-def backfill_from_backtest(config) -> int:
-    """用回测逐期决策回填结果账本（首版即得全历史命中率）。"""
+_history: dict[str, list[dict]] = {}
+
+
+def _backtest_history(config: AllocationConfig) -> list[dict]:
+    """回测逐期决策的快照。整段要跑几十次引擎：算过一次就记住，同时到的请求只算一次。"""
     from ..domain.backtest import _rebalance_dates
     from ..domain.pipeline import run_decision_cached
 
-    snapshots = [make_pending(run_decision_cached("backtest", d.date().isoformat(), config,
-                                                  mode="backtest"))
-                 for d in _rebalance_dates(config.rebalance)]
+    key = result_cache_key("history", config.fingerprint_payload())
+    known = _history.get(key)
+    if known is not None:
+        return known
+    with store.SHARED.turn():
+        known = _history.get(key)
+        if known is None:
+            known = [make_pending(run_decision_cached("backtest", d.date().isoformat(), config,
+                                                      mode="backtest"))
+                     for d in _rebalance_dates(config.rebalance)]
+            _history.clear()
+            _history[key] = known
+    return known
+
+
+def backfill_from_backtest(config: AllocationConfig) -> int:
+    """用回测逐期决策回填结果账本（首版即得全历史命中率）。"""
+    snapshots = _backtest_history(config)
 
     # 快照计算不占锁；只在 fresh load 后合并与原子替换，避免覆盖并发新增条目。
     with _outcomes_lock():
@@ -356,7 +391,8 @@ def summarize(mode: str | None = None, asof: str | None = None) -> dict:
                    and (asof is None or e["asof"] <= asof)]
     resolved, pending = [], []
     for e in entries:
-        if e.get("status") == "resolved" and (asof is None or e["resolved_span"]["end"] <= asof):
+        end = (e.get("resolved_span") or {}).get("end")
+        if e.get("status") == "resolved" and (asof is None or (end and end <= asof)):
             resolved.append(e)
         elif e.get("status") in ("pending", "resolved"):
             pending.append(e)

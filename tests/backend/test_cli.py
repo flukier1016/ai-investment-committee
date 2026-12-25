@@ -89,7 +89,9 @@ def test_run_uses_defaults_pipeline_canonical_store_and_outcomes(monkeypatch, re
     ("args", "message"),
     [
         (("run", "--scenario", "unknown"), "未知情景"),
+        (("run", "--scenario", ""), "未知情景"),
         (("run", "--asof", "2026/07/09"), "YYYY-MM-DD"),
+        (("run", "--asof", ""), "YYYY-MM-DD"),
         (("run", "--asof", "2027-01-01"), "超出数据范围"),
     ],
 )
@@ -119,6 +121,22 @@ def test_run_core_data_failure_is_loud_and_never_persists(monkeypatch):
     assert result.exit_code == 1
     assert "NoDataError" in result.output
     assert "核心价格缺失" in result.output
+    assert "Traceback" not in result.output
+
+
+@pytest.mark.parametrize("failure", [
+    cli.store.DecisionIdCollision("编号 dec_x 已被另一组输入或参数占用"),
+    OSError(28, "No space left on device"),
+])
+def test_run_that_cannot_be_stored_says_why(failure, monkeypatch, record):
+    def refuse(_record):
+        raise failure
+
+    monkeypatch.setattr(cli, "run_decision_cached", lambda *_args: record)
+    monkeypatch.setattr(cli.store, "save", refuse)
+    result = _invoke("run")
+    assert result.exit_code == 1
+    assert ("占用" in result.output) or ("写不进" in result.output)
     assert "Traceback" not in result.output
 
 

@@ -9,6 +9,7 @@ import pytest
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
 sys.path.insert(0, str(BACKEND))
 
+from app.api import guard  # noqa: E402
 from app.domain import market_data, pipeline  # noqa: E402
 from app.domain.pipeline import run_decision  # noqa: E402
 from app.schemas.config import AllocationConfig  # noqa: E402
@@ -23,6 +24,12 @@ def isolated_runs(tmp_path_factory) -> Iterator[Path]:
         patch.setattr(store, "RUNS", runs)
         patch.setattr(outcomes, "OUTCOMES_PATH", runs / "outcomes.json")
         yield runs
+
+
+@pytest.fixture(autouse=True)
+def fresh_rate_gate(monkeypatch) -> None:
+    """每个测试各有自己的限流额度，结果不随运行顺序和前面调用了多少次接口而变。"""
+    monkeypatch.setattr(guard, "compute_gate", guard.new_gate())
 
 
 @pytest.fixture(scope="session")

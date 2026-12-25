@@ -47,8 +47,24 @@ def test_replay_reproduces_the_original_record():
     assert replayed.model_dump(exclude=volatile) == original.model_dump(exclude=volatile)
 
 
+def test_custom_backtest_decisions_can_be_opened_with_their_own_parameters(tmp_path, monkeypatch):
+    """自定义回测列出的编号原先一个都打不开：编号里只有参数摘要，参数本身没有留下。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    config = {"rebalance": "quarterly", "target_vol": 0.07}
+    log = client.post("/api/backtest/run", json={"config": config}).json()["rebalance_log"]
+    for row in (log[0], log[-1]):
+        opened = client.get(f"/api/decisions/{row['decision_id']}/record").json()
+        assert opened["decision_id"] == row["decision_id"] and opened["mode"] == "backtest"
+        assert opened["config"] == AllocationConfig(**config).model_dump()
+    for kept in tmp_path.glob("config_*.json"):
+        kept.unlink()
+    gone = client.get(f"/api/decisions/{log[0]['decision_id']}")
+    assert gone.status_code == 404 and "已被清理" in gone.json()["detail"]
+
+
 @pytest.mark.parametrize("decision_id", [
     "dec_20260709_recovery_2026_d4e4fe000000",  # 配置摘要不是默认配置
+    "dec_20260709_recovery_2026_d4e4fe000000000000",  # 自定义参数没有留下
     "dec_20260709_recovery_2026_000000e9e97d",  # 数据指纹对不上
     "dec_20260709_unknown_d4e4fee9e97d",        # 情景不存在
     "dec_20260230_backtest_d4e4fee9e97d",       # 日期不存在
@@ -71,10 +87,12 @@ def test_same_id_with_different_inputs_is_refused(record, tmp_path, monkeypatch)
     monkeypatch.setattr(store, "RUNS", tmp_path)
     store.save(record)
     assert store.save(record).decision_id == record.decision_id, "同一决策重复保存仍返回原记录"
-    changed = {"config": {**record.config, "target_vol": 0.07}}
-    with pytest.raises(store.DecisionIdCollision):
-        store.save(record.model_copy(update=changed))
-    assert store.get(record.decision_id).config == record.config, "原记录不受影响"
+    for changed in ({"config": {**record.config, "target_vol": 0.07}},
+                    {"input_fingerprint": "0" * 64}, {"scenario_id": "stagflation_2022"},
+                    {"asof": "2026-07-08T09:30:00+08:00"}):
+        with pytest.raises(store.DecisionIdCollision):
+            store.save(record.model_copy(update=changed))
+    assert store.get(record.decision_id) == record, "原记录不受影响"
 
 
 def test_revised_history_replaces_the_stored_result(tmp_path, monkeypatch, rewrite_demo_data):
@@ -90,7 +108,9 @@ def test_revised_history_replaces_the_stored_result(tmp_path, monkeypatch, rewri
         return frame
 
     rewrite_demo_data("market_prices.csv", revise)
+    opened = client.get(f"/api/decisions/{before['decision_id']}").json()
     after = client.post("/api/decisions/run", json=request).json()
+    assert opened["target_weights"] == after["target_weights"], "先打开链接也不能看到旧数字"
     fresh = run_decision("stagflation_2022", "2022-10-14", AllocationConfig())
     assert after["decision_id"] == before["decision_id"]
     assert after["target_weights"] == fresh.target_weights != before["target_weights"]
@@ -125,6 +145,14 @@ def test_engine_upgrade_replaces_records_and_ledger_entries(record_stagflation, 
     assert outcomes.resolve_pending() == 1
     outcomes.store_pending(record_stagflation)
     assert outcomes._load()["entries"][old.decision_id]["status"] == "resolved", "同一依据不重算"
+
+
+def test_overview_shows_the_stored_record(record, tmp_path, monkeypatch):
+    """总览和溯源读同一份落库记录：不能一页是落库的，另一页是刚算的。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    store.save(record.model_copy(update={"engine_runtime_ms": 12345.0}))
+    assert client.get("/api/overview").json()["engine_runtime_ms"] == 12345.0
+    assert client.get(f"/api/decisions/{record.decision_id}").json()["engine_runtime_ms"] == 12345.0
 
 
 def test_superseded_records_are_bounded(record, tmp_path, monkeypatch):

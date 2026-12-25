@@ -1,15 +1,24 @@
 """公网演示防护：限流、请求体上限、重算排队，以及各类文件的存储上限和损坏处理。"""
 
+import errno
+import json
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
+import anyio
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 import app.main as main_module
-from app.api import guard
+from app.api import guard, routes
+from app.domain import pipeline
+from app.schemas.config import AllocationConfig
 from app.services import outcomes, store
+
+RUN, BACKTEST = "/api/decisions/run", "/api/backtest/run"
 
 
 def test_rate_gate_limits_per_client_and_in_total():
@@ -21,14 +30,69 @@ def test_rate_gate_limits_per_client_and_in_total():
 
 
 def test_compute_posts_get_429_after_limit_but_reads_still_work(monkeypatch):
-    monkeypatch.setattr(main_module, "compute_gate", guard.RateGate(2, 600, 100, 3600))
+    monkeypatch.setattr(guard, "compute_gate", guard.RateGate(2, 600, 100, 3600))
     client = TestClient(main_module.app)
-    first = [client.post("/api/__probe__", json={}).status_code for _ in range(2)]
-    assert 429 not in first
-    blocked = client.post("/api/__probe__", json={})
-    assert blocked.status_code == 429 and blocked.headers["Retry-After"] == "60"
-    assert client.post("/api/__probe__", json={}, headers={"X-Forwarded-For": "203.0.113.9"}).status_code != 429
+    assert [client.post(path, json={}).status_code for path in (RUN, BACKTEST)] == [200, 200]
+    for path in (RUN, BACKTEST):  # 两个计算接口合用一份额度
+        blocked = client.post(path, json={})
+        assert blocked.status_code == 429 and "同一来源" in blocked.json()["detail"]
+        assert 590 <= int(blocked.headers["Retry-After"]) <= 600, "说的是真要等多久"
+    assert client.post(RUN, json={}, headers={"X-Real-IP": "203.0.113.9"}).status_code == 200
     assert client.get("/api/health").status_code == 200
+
+
+def test_requests_that_compute_nothing_do_not_use_up_the_allowance(monkeypatch):
+    """填错参数、访问不存在的路径都很便宜，算进额度就能用它们把全站的计算名额耗光。"""
+    monkeypatch.setattr(guard, "compute_gate", guard.RateGate(1, 600, 1, 3600))
+    client = TestClient(main_module.app)
+    for i in range(3):
+        away = {"X-Forwarded-For": f"198.51.100.{i}"}
+        assert client.post("/api/__probe__", json={}, headers=away).status_code in {404, 405}
+        assert client.post(RUN, json={"config": {"principal": -1}}, headers=away).status_code == 422
+        assert client.post(RUN, json={"scenario_id": "nope"}, headers=away).status_code == 404
+        assert client.post(RUN, json={"asof": "2099-01-01"}, headers=away).status_code == 400
+    assert client.post(RUN, json={}).status_code == 200
+    refused = client.post(RUN, json={}, headers={"X-Real-IP": "203.0.113.9"})
+    assert refused.status_code == 429 and "全站" in refused.json()["detail"]
+    assert int(refused.headers["Retry-After"]) > 3500
+
+
+@pytest.mark.parametrize("headers,expected", [
+    ({}, "10.0.0.1"),
+    ({"x-real-ip": "203.0.113.9"}, "203.0.113.9"),
+    ({"x-real-ip": "203.0.113.9", "x-forwarded-for": "1.1.1.1, 2.2.2.2"}, "203.0.113.9"),
+    ({"x-forwarded-for": "1.1.1.1, 203.0.113.9"}, "203.0.113.9"),  # 第一跳由访客自己填
+    ({"x-real-ip": " ", "x-forwarded-for": ""}, "10.0.0.1"),
+])
+def test_client_is_whoever_the_platform_says_it_is(headers, expected):
+    assert guard.client_id(headers, "10.0.0.1") == expected
+
+
+def test_health_answers_while_every_worker_thread_is_busy(monkeypatch):
+    started, release = threading.Event(), threading.Event()
+
+    def slow_backtest(_config) -> dict:
+        started.set()
+        release.wait(10)
+        return {}
+
+    monkeypatch.setattr(routes, "run_backtest", slow_backtest)
+
+    async def visit() -> httpx.Response:
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 1
+        transport = httpx.ASGITransport(app=main_module.app)
+        async with (httpx.AsyncClient(transport=transport, base_url="http://test") as http,
+                    anyio.create_task_group() as others):
+            others.start_soon(lambda: http.post(BACKTEST, json={}))
+            try:
+                with anyio.fail_after(5):
+                    while not started.is_set():
+                        await anyio.sleep(0.01)
+                    return await http.get("/api/health")
+            finally:
+                release.set()
+
+    assert anyio.run(visit).status_code == 200
 
 
 def test_store_evicts_oldest_records_beyond_cap(tmp_path, monkeypatch, record):
@@ -125,17 +189,52 @@ def test_identical_requests_share_one_computation(tmp_path, monkeypatch):
 
 def test_full_compute_queue_answers_503_instead_of_piling_up(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "RUNS", tmp_path)
-    monkeypatch.setattr(store, "_derived_queue", threading.BoundedSemaphore(1))
-    assert store._derived_queue.acquire(blocking=False)
+    monkeypatch.setattr(store, "SHARED", store.Lane(1))
     client = TestClient(main_module.app)
-    refused = client.post("/api/backtest/run", json={})
-    assert refused.status_code == 503 and refused.headers["Retry-After"] == "10"
-    assert refused.json()["detail"]["error_type"] == "Busy"
-    assert client.get("/api/health").status_code == 200
-    store._derived_queue.release()
+    with store.SHARED.turn():
+        refused = client.post(BACKTEST, json={})
+        assert refused.status_code == 503 and refused.headers["Retry-After"] == "10"
+        assert refused.json()["detail"]["error_type"] == "Busy"
+        assert client.get("/api/health").status_code == 200
     with pytest.raises(ZeroDivisionError):
         store.derived("backtest_y", lambda: 1 / 0)
     assert store.derived("backtest_y", lambda: {"n": 1}) == {"n": 1}, "计算失败也要归还名额"
+
+
+def test_custom_backtests_cannot_shut_out_the_pages_everyone_shares(tmp_path, monkeypatch):
+    """有人连着提交自定义回测占满队列时，别人的总览、驾驶舱、日更照样打开。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    monkeypatch.setattr(store, "CUSTOM", store.Lane(1))
+    client = TestClient(main_module.app)
+    with store.CUSTOM.turn():
+        refused = client.post(BACKTEST, json={"config": {"target_vol": 0.07}})
+        assert refused.status_code == 503
+        for path in ("/api/overview", "/api/daily", "/api/cockpit", "/api/spread-desk"):
+            assert client.get(path).status_code == 200, path
+        assert client.post(BACKTEST, json={"config": {}}).status_code == 200
+
+
+def test_simultaneous_first_visits_compute_the_history_once(tmp_path, monkeypatch, record):
+    """命中率要先跑完 54 期决策：同时到的访客共用一次计算，之后再来不重算。"""
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / "outcomes.json")
+    monkeypatch.setattr(outcomes, "_history", {})
+    calls, together = [], threading.Barrier(4)
+
+    def counted(_scenario_id, asof, _config, mode):
+        calls.append(asof)
+        threading.Event().wait(0.002)
+        return record.model_copy(update={"decision_id": f"dec_{asof}", "mode": mode})
+
+    monkeypatch.setattr(pipeline, "run_decision_cached", counted)
+
+    def visit(_) -> int:
+        together.wait(5)
+        return outcomes.backfill_from_backtest(AllocationConfig())
+
+    with ThreadPoolExecutor(4) as pool:
+        added = list(pool.map(visit, range(4)))
+    assert len(calls) == len(set(calls)) > 40
+    assert sorted(added) == [0, 0, 0, len(calls)]
 
 
 def test_index_reads_each_record_once(tmp_path, monkeypatch, record):
@@ -169,3 +268,135 @@ def test_damaged_ledger_is_set_aside_not_overwritten(content, tmp_path, monkeypa
     outcomes.store_pending(record)
     assert (tmp_path / "outcomes.json.corrupt").read_bytes() == content
     assert outcomes.summarize()["pending_count"] == 1
+
+
+@pytest.mark.parametrize("row", [
+    None, [], {}, {"asof": "2026-01-01"}, {"status": "pending", "decision_id": "x", "scenario_id": "y", "asof": 3},
+    {"status": "resolved", "decision_id": "x", "scenario_id": "y", "asof": "2022-01-03"},
+])
+def test_one_unreadable_ledger_row_does_not_break_the_rest(row, tmp_path, monkeypatch, record):
+    path = tmp_path / "outcomes.json"
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", path)
+    good = outcomes.make_pending(record)
+    path.write_text(json.dumps({"entries": {"bad": row, record.decision_id: good}}), encoding="utf-8")
+    assert outcomes.summarize()["pending_count"] == 1
+    assert outcomes.resolve_pending() == 0
+    client = TestClient(main_module.app)
+    assert client.get("/api/outcomes").status_code == 200
+    assert client.post(RUN, json={}).status_code == 200
+
+
+BROKEN = [b"{", b"[]", b"{}", b"3", b"\xff\xfe", b"[" * 100_000]
+
+
+@pytest.mark.parametrize("content", BROKEN)
+def test_unreadable_files_are_recomputed_not_served_as_errors(content, tmp_path, monkeypatch, record):
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    path = tmp_path / f"{record.decision_id}.json"
+    path.write_bytes(content)
+    client = TestClient(main_module.app)
+    assert client.get("/api/decisions").json() == []
+    opened = client.get(f"/api/decisions/{record.decision_id}")
+    assert opened.status_code == 200 and opened.json()["target_weights"] == record.target_weights
+    assert client.post(RUN, json={}).status_code == 200
+    assert store.get(record.decision_id) is not None, "重算的结果替换掉坏文件"
+    # 自定义参数不在编号里，坏了就还原不了：如实说损坏，不冒充“不存在”
+    custom = "dec_20260709_recovery_2026_d4e4fe000000000000"
+    (tmp_path / f"{custom}.json").write_bytes(content)
+    lost = client.get(f"/api/decisions/{custom}")
+    assert lost.status_code == 500 and "损坏" in lost.json()["detail"]
+
+
+@pytest.mark.parametrize("content", [c for c in BROKEN if c != b"{}"])
+def test_unreadable_derived_results_are_recomputed(content, tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    (tmp_path / "backtest_x.json").write_bytes(content)
+    assert store.derived("backtest_x", lambda: {"n": 1}) == {"n": 1}
+    assert store.read_json("backtest_x") == {"n": 1}
+
+
+def _writers(record):
+    return {
+        f"{record.decision_id}.json": lambda: store.save(record),
+        "backtest_x.json": lambda: store.write_json("backtest_x", {"n": list(range(50))}),
+        "outcomes.json": lambda: outcomes.store_pending(record),
+    }
+
+
+@pytest.mark.parametrize("which", range(3))
+def test_nobody_ever_reads_a_half_written_file(which, tmp_path, monkeypatch, record):
+    """把每次写文件拆成两半，中途去读最终路径：只能没有文件，或是一份完整的。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / "outcomes.json")
+    name, write = list(_writers(record).items())[which]
+    final, original, looks = tmp_path / name, Path.write_text, []
+
+    def in_two_halves(self, text, **kwargs):
+        original(self, text[:len(text) // 2], **kwargs)
+        looks.append(json.loads(final.read_text(encoding="utf-8")) if final.exists() else None)
+        return original(self, text, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", in_two_halves)
+    write()
+    assert looks == [None] and json.loads(final.read_text(encoding="utf-8"))
+
+
+def test_full_disk_still_returns_the_result_and_leaves_no_debris(tmp_path, monkeypatch, record):
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / "outcomes.json")
+    original = Path.write_text
+
+    def disk_full(self, text, **kwargs):
+        original(self, text[:100], **kwargs)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(Path, "write_text", disk_full)
+    client = TestClient(main_module.app)
+    answer = client.post(RUN, json={})
+    assert answer.status_code == 200 and answer.json()["target_weights"] == record.target_weights
+    for path in ("/api/overview", "/api/daily", "/api/scenarios/compare", "/api/outcomes?backfill=true"):
+        assert client.get(path).status_code == 200, path
+    assert client.post(BACKTEST, json={"config": {"rebalance": "quarterly"}}).status_code == 200
+    assert not [p.name for p in tmp_path.iterdir() if p.suffix in {".tmp", ".json"}]
+
+
+def test_identical_saves_agree_on_one_record(tmp_path, monkeypatch, record):
+    """同一决策同时算出两份，只有耗时和创建时间不同：谁先落库就都返回谁的。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    together, original = threading.Barrier(4), store.atomic_write
+
+    def slow_write(path, text):
+        threading.Event().wait(0.05)
+        original(path, text)
+
+    monkeypatch.setattr(store, "atomic_write", slow_write)
+
+    def save(runtime: float) -> float:
+        together.wait(5)
+        return store.save(record.model_copy(update={"engine_runtime_ms": runtime})).engine_runtime_ms
+
+    with ThreadPoolExecutor(4) as pool:
+        assert len(set(pool.map(save, (1.0, 2.0, 3.0, 4.0)))) == 1
+
+
+def test_ledger_waits_for_another_process_to_finish(tmp_path, monkeypatch, record):
+    """命令行和网站可能同时写账本：文件锁被别人拿着时要等，不能各读各的再互相覆盖。"""
+    fcntl = pytest.importorskip("fcntl")
+    path = tmp_path / "outcomes.json"
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", path)
+    with open(f"{path}.lock", "a+b") as other, ThreadPoolExecutor(1) as pool:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        pending = pool.submit(outcomes.store_pending, record)
+        threading.Event().wait(0.2)
+        assert not pending.done() and not path.exists()
+        fcntl.flock(other, fcntl.LOCK_UN)
+        pending.result(5)
+    assert set(outcomes._load()["entries"]) == {record.decision_id}
+
+
+def test_same_id_from_other_inputs_answers_409(tmp_path, monkeypatch, record):
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    store.save(record.model_copy(update={"config": {**record.config, "target_vol": 0.07}}))
+    refused = TestClient(main_module.app).post(RUN, json={})
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_type"] == "DecisionIdCollision"

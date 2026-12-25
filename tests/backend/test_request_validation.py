@@ -75,6 +75,43 @@ def test_out_of_range_parameters_name_the_offending_field(config, field):
     assert field in detail["loc"] and len(response.content) < 1000, "不回显原始输入"
 
 
+@pytest.mark.parametrize("path", [RUN, BACKTEST])
+@pytest.mark.parametrize("config", [
+    {"principal": True}, {"risk_caps_wan": {"gold": True}}, {"rebalance": False}])
+def test_booleans_are_not_numbers(path, config):
+    """true 原先被当成 1 收下：本金 1 元也能算出一份看似正常的结果。"""
+    response = client.post(path, json={"config": config})
+    assert response.status_code == 422
+    assert "true/false" in response.json()["detail"][0]["msg"]
+
+
+@pytest.mark.parametrize("path,body,ignored", [
+    (RUN, {"scenario": "stagflation_2022", "config": {"target_volatility": 0.05}},
+     ["scenario", "config.target_volatility"]),
+    (BACKTEST, {"asof": "2022-10-14", "config": {"rebalance": "quarterly", "freq": "weekly"}},
+     ["asof", "config.freq"]),
+])
+def test_unknown_fields_are_ignored_out_loud(path, body, ignored):
+    assert client.post(path, json=body).json()["ignored_fields"] == ignored
+
+
+@pytest.mark.parametrize("path", [RUN, BACKTEST])
+def test_understood_requests_say_nothing_about_ignored_fields(path):
+    assert "ignored_fields" not in client.post(path, json={"config": {}}).json()
+
+
+@pytest.mark.parametrize("body,status", [
+    ('{"config":{"risk_caps_wan":{"\\ud800":1}}}', 422),
+    ('{"config":{"risk_caps_wan":{"\\ud800":"x"}}}', 422),
+    ('{"scenario_id":"\\ud800"}', 422),
+    ('{"\\ud800":1}', 200),
+])
+def test_broken_unicode_gets_a_readable_answer(body, status):
+    """残缺的 Unicode 字符写不进响应 JSON，原先变成 500。"""
+    response = _raw(RUN, body)
+    assert response.status_code == status and _strict(response)
+
+
 def test_zero_cap_removes_the_asset_and_the_review_still_works():
     body = client.post(RUN, json={"config": {"risk_caps_wan": {"gold": 0}}}).json()
     assert body["target_weights"].get("gold", 0.0) == 0.0

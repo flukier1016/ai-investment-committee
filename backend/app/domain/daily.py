@@ -28,9 +28,10 @@ def _drift_weights(prices: pd.DataFrame, weights: dict[str, float],
 
 
 def run_daily(scenario_asof: str, config: AllocationConfig) -> dict:
-    from ..services.store import derived
+    from ..services import store
     key = result_cache_key("daily", {"asof": scenario_asof, **config.fingerprint_payload()})
-    return derived(key, lambda: _compute(scenario_asof, config))
+    return store.derived(key, lambda: _compute(scenario_asof, config),
+                         store.SHARED if config == AllocationConfig() else store.CUSTOM)
 
 
 def _compute(scenario_asof: str, config: AllocationConfig) -> dict:

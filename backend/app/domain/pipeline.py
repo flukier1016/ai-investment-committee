@@ -46,13 +46,20 @@ def _default_config_digest() -> str:
     return effective_config_digest(AllocationConfig().fingerprint_payload())
 
 
+def config_digest(config: AllocationConfig, llm_runtime: LLMRuntimeConfig | None = None) -> str:
+    """编号里的参数摘要。
+
+    默认配置保留历史 6 位口径，编号长期不变；自定义配置和启用 LLM 时用 12 位，
+    长度不同，凑参数撞不出默认编号，也就顶替不了别人看到的默认决策。
+    """
+    digest = effective_config_digest(config.fingerprint_payload(), llm_runtime)
+    return digest[:6] if digest == _default_config_digest() else digest[:12]
+
+
 def decision_id_for(slice_: MarketSlice, scenario_id: str, config: AllocationConfig,
                     llm_runtime: LLMRuntimeConfig | None = None) -> str:
-    digest = effective_config_digest(config.fingerprint_payload(), llm_runtime)
-    # 默认配置保留历史 6 位口径，编号长期不变；自定义配置和启用 LLM 时用 12 位，
-    # 长度不同，凑参数撞不出默认编号，也就顶替不了别人看到的默认决策。
-    cfg_fp = digest[:6] if digest == _default_config_digest() else digest[:12]
-    return f"dec_{slice_.asof.strftime('%Y%m%d')}_{scenario_id}_{slice_.fingerprint[:6]}{cfg_fp}"
+    return (f"dec_{slice_.asof.strftime('%Y%m%d')}_{scenario_id}_"
+            f"{slice_.fingerprint[:6]}{config_digest(config, llm_runtime)}")
 
 
 def _bucket_agg(vec: np.ndarray, asset_order: list[str]) -> dict[str, float]:

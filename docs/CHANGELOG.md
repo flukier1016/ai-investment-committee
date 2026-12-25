@@ -18,6 +18,33 @@
 
 ## 未发布
 
+- **公开演示更难被一个人拖垮**：限流改为只数真正开算的请求，填错参数、访问不存在的路径不再
+  占用全站名额；来源按托管平台写的地址识别，访客自己填的转发头不作数；429 写明真要等多久。
+  自定义回测单独排队，占满了也挡不住别人打开总览和驾驶舱；命中率首次回填要跑 54 期决策，
+  同时到的访客现在共用一次计算。
+  验收：`tests/backend/test_public_guard.py::test_requests_that_compute_nothing_do_not_use_up_the_allowance`、
+  `tests/backend/test_public_guard.py::test_client_is_whoever_the_platform_says_it_is`、
+  `tests/backend/test_public_guard.py::test_custom_backtests_cannot_shut_out_the_pages_everyone_shares`、
+  `tests/backend/test_public_guard.py::test_simultaneous_first_visits_compute_the_history_once`。
+
+- **自定义回测的决策也点得开**：回测列出的编号原先只有默认配置能打开，自定义配置的一个都
+  打不开；现在参数按编号里的摘要另存，逐期都能回溯。落库之后数据或引擎变过的记录，按编号
+  打开时也重算，不再与其他页面显示两套数字。
+  验收：`tests/backend/test_traceability.py::test_custom_backtest_decisions_can_be_opened_with_their_own_parameters`、
+  `tests/backend/test_traceability.py::test_revised_history_replaces_the_stored_result`。
+
+- **写错的参数会说出来**：不认识的字段照旧忽略，但列在响应的 `ignored_fields` 里；
+  `true/false` 不再被当成 1 和 0；残缺的 Unicode 字符得到可读的错误说明，不再返回 500。
+  验收：`tests/backend/test_request_validation.py::test_unknown_fields_are_ignored_out_loud`、
+  `tests/backend/test_request_validation.py::test_booleans_are_not_numbers`、
+  `tests/backend/test_request_validation.py::test_broken_unicode_gets_a_readable_answer`。
+
+- **坏文件和写满的磁盘不再让页面一直报错**：读不懂的缓存、记录和账本条目跳过并重算；磁盘
+  写不进去时照常返回刚算出的结果，也不留下临时文件。
+  验收：`tests/backend/test_public_guard.py::test_unreadable_files_are_recomputed_not_served_as_errors`、
+  `tests/backend/test_public_guard.py::test_one_unreadable_ledger_row_does_not_break_the_rest`、
+  `tests/backend/test_public_guard.py::test_full_disk_still_returns_the_result_and_leaves_no_debris`。
+
 - **动量观点只持有同向资产**：桶内各资产原先按动量分数的绝对值加权，“看多”会买进正在下跌的
   资产，跌得越多买得越多，1184 条腿里有 154 条与自身动量相反。现在只取与观点同向的分数
   归一，与设计稿的“正分截面归一”一致；默认情景目标权重单边变动 0.59 个百分点，委员会
