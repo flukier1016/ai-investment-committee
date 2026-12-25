@@ -65,26 +65,25 @@ async function loadBundle(decisionId: string, scenarioId: string): Promise<Decis
   return withThemeColors(await (decisionId ? api.decision(decisionId) : api.runDecision(scenarioId, savedConfig())))
 }
 
-interface DrawerState { kind: string; title: string; body: ReactNode }
-interface Selection { signalIds: string[]; viewId: string }
+/** 抽屉里正在看什么：一条信号、一条观点，或一条观点对某个桶的贡献。只记编号，切换语言时内容跟着换。 */
+interface Opened { signalId?: string; viewId?: string; bucketId?: string }
 
 export default function TracePage() {
   const { scenarioId } = useScenario()
   const decisionId = useSearchParams()[0].get('decision') ?? ''  // 从回测、日更等页点编号进来
   usePrefs()  // 订阅主题/语言切换以触发重渲染
   const { data: bundle, error, reload } = useLoad(loadBundle, decisionId, scenarioId)
-  const [drawer, setDrawer] = useState<DrawerState | null>(null)
-  const [selection, setSelection] = useState<Selection>({ signalIds: [], viewId: '' })
+  const [opened, setOpened] = useState<Opened | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [modalTab, setModalTab] = useState<'matrix' | 'trace'>('matrix')
   const [focusViewId, setFocusViewId] = useState('')
   const [bucketsExpanded, setBucketsExpanded] = useState(false)
   const [detailExpanded, setDetailExpanded] = useState(false)
   const [committeeExpanded, setCommitteeExpanded] = useState(false)
+  const guardrailPanel = useRef<HTMLElement>(null)
 
   const closeAll = useCallback(() => {
-    setDrawer(null)
-    setSelection({ signalIds: [], viewId: '' })
+    setOpened(null)
     setModalOpen(false)
   }, [])
 
@@ -150,29 +149,32 @@ export default function TracePage() {
   const { bucketById, assetById, target, prior, viewMethodId, contribution, viewBucketIds, viewById, assetOrder } = derived
 
   // ---------- 交互：正反向追溯 ----------
-  const openSignal = (signalId: string) => {
-    const signal = bundle.signals_by_id[signalId]
-    if (!signal) return
-    setSelection({ signalIds: [signalId], viewId: '' })
-    setDrawer({ kind: t('信号'), title: METHOD_INFO[signal.method].name, body: <SignalDetails signal={signal} bucketById={bucketById} /> })
+  const openSignal = (signalId: string) => setOpened({ signalId })
+  const openView = (viewId: string) => setOpened({ viewId })
+  const openAttribution = (bucketId: string, viewId: string) => setOpened({ viewId, bucketId })
+
+  const openedView = viewById(opened?.viewId ?? '')
+  const selection = {
+    signalIds: opened?.signalId ? [opened.signalId] : openedView?.source_signal_ids ?? [],
+    viewId: openedView?.view_id ?? '',
   }
-  const openView = (viewId: string) => {
-    const view = viewById(viewId)
-    if (!view) return
-    setSelection({ signalIds: view.source_signal_ids, viewId })
-    setDrawer({
-      kind: tf('Black-Litterman Model 观点', 'Black-Litterman Model view'),
-      title: `${METHOD_INFO[viewMethodId(view)].name} · ${t(view.label)}`,
-      body: <ViewDetails view={view} bundle={bundle} methodId={viewMethodId(view)} assetById={assetById} bucketById={bucketById}
-        onOpenTrace={() => { setModalTab('trace'); setFocusViewId(viewId); setModalOpen(true) }} />,
-    })
-  }
-  const openAttribution = (bucketId: string, viewId: string) => {
-    const view = viewById(viewId)
-    if (!view) return
+  const drawerContent = (): { kind: string; title: string; body: ReactNode } | null => {
+    const signal = bundle.signals_by_id[opened?.signalId ?? '']
+    if (signal) return { kind: t('信号'), title: METHOD_INFO[signal.method].name, body: <SignalDetails signal={signal} bucketById={bucketById} /> }
+    if (!openedView) return null
+    const view = openedView
+    const viewId = view.view_id
+    const bucketId = opened?.bucketId
+    if (!bucketId) {
+      return {
+        kind: tf('Black-Litterman Model 观点', 'Black-Litterman Model view'),
+        title: `${METHOD_INFO[viewMethodId(view)].name} · ${t(view.label)}`,
+        body: <ViewDetails view={view} bundle={bundle} methodId={viewMethodId(view)} assetById={assetById} bucketById={bucketById}
+          onOpenTrace={() => { setModalTab('trace'); setFocusViewId(viewId); setModalOpen(true) }} />,
+      }
+    }
     const value = contribution(bucketId, viewId)
-    setSelection({ signalIds: view.source_signal_ids, viewId })
-    setDrawer({
+    return {
       kind: t('归因'),
       title: `${t(bucketById[bucketId].label)} ${fmtPp(value)}`,
       body: (
@@ -188,8 +190,9 @@ export default function TracePage() {
           <SourceSignals view={view} bundle={bundle} bucketById={bucketById} />
         </>
       ),
-    })
+    }
   }
+  const drawer = drawerContent()
 
   // ---------- 顶部数据 ----------
   const classTargets = bundle.class_weights
@@ -680,10 +683,17 @@ export default function TracePage() {
               </summary>
               <div style={{ padding: '8px 10px', fontSize: 12.5, lineHeight: 1.7 }}>
                 <b style={{ color: 'var(--method-risk-parity)' }}>{t('回应')}</b>{tf('：', ': ')}<span lang="zh-CN">{c.response.text}</span>
-                {typeof c.refs.view_id === 'string' && (
-                  <button className="text-btn" style={{ marginLeft: 8 }}
-                    onClick={() => openView(c.refs.view_id as string)}>{t('查看该观点血缘')}</button>
-                )}
+                <div className="challenge-links">
+                  {(c.refs.view_ids ?? (c.refs.view_id ? [c.refs.view_id] : [])).map((id) => (
+                    <button key={id} className="text-btn" onClick={() => openView(id)}>
+                      {tf(`查看观点“${viewById(id)?.label ?? id}”`, `View “${t(viewById(id)?.label ?? id)}”`)}
+                    </button>
+                  ))}
+                  {c.refs.rule && <button className="text-btn" onClick={() => guardrailPanel.current?.scrollIntoView({ block: 'center' })}>{t('查看风控闸门')}</button>}
+                  {Object.values(bundle.signals_by_id).filter((s) => s.method === c.refs.method).map((s) => (
+                    <button key={s.signal_id} className="text-btn" onClick={() => openSignal(s.signal_id)}>{t('查看该方法的信号')}</button>
+                  ))}
+                </div>
               </div>
             </details>
           ))}
@@ -724,7 +734,7 @@ export default function TracePage() {
             <button className="text-btn" onClick={() => setDetailExpanded((v) => !v)}>{detailExpanded ? t('收起明细') : t('显示全部明细')}</button>
           </div>
         </section>
-        <section className="panel appendix-panel guardrail-panel">
+        <section ref={guardrailPanel} className="panel appendix-panel guardrail-panel">
           <h2>{t('风控闸门')}</h2>
           <p className="section-sub">{t('展示硬约束规则的触发状态，用于复核最终目标权重。')}</p>
           <div className="checks">
@@ -745,7 +755,7 @@ export default function TracePage() {
       <p className="footnote">{t('Demo 演示数据 · 所有数字由后端确定性代码从数据快照计算，前端只读展示 · 非投资建议')}</p>
 
       {/* ===== 血缘抽屉 ===== */}
-      <Dialog open={drawer !== null} className="drawer" label={`${drawer?.kind} · ${drawer?.title}`} onClose={closeAll}>
+      <Dialog open={drawer !== null} modal={window.innerWidth <= 760} className="drawer" label={`${drawer?.kind} · ${drawer?.title}`} onClose={closeAll}>
         <div className="drawer-head">
           <div>
             <p className="label">{drawer?.kind}</p>

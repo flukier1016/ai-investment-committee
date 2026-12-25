@@ -108,8 +108,9 @@ export interface CommitteeChallenge {
   id: string
   kind: string
   text: string
-  refs: Record<string, unknown>
-  response: { text: string; refs: Record<string, unknown> }
+  /** 这条质疑指向哪里：观点、桶上几条互相冲突的观点、风控规则，或缺席的方法 */
+  refs: { view_id?: string; view_ids?: string[]; bucket?: string; rule?: string; method?: string }
+  response: { text: string }
 }
 
 export type RiskPerspectiveAssessment =

@@ -1235,6 +1235,13 @@
       color: var(--teal);
     }
 
+    .challenge-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
     .prior-row {
       display: grid;
       grid-template-columns: 94px 1fr 92px;

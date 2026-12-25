@@ -43,6 +43,11 @@
   验收：`frontend/e2e/chart-palette.spec.ts::手机上回测图的提示框五条线都在，数字就是当天的`、
   `frontend/e2e/chart-palette.spec.ts::手机上图表的提示框不出屏`。
 
+- **委员会的每条质疑都能点到出处**：页面写着“每条可回跳血缘”，专家冲突和风控触发这两类却没有按钮；现在冲突能
+  逐条打开互相矛盾的观点，风控能跳到闸门那一栏。抽屉开着切换语言，内容也跟着换。
+  验收：`frontend/e2e/a11y-visibility.spec.ts::委员会的每条质疑都能点到它说的那一处`、
+  `frontend/e2e/a11y-visibility.spec.ts::抽屉开着切换语言，里面的内容也跟着换`。
+
 - **周末的决策不再倒回周五买入**：宏观数据常在周末公布，用它做的决策在结果账本里却从上周五收盘起算
   收益；现在按下一个交易日的收盘建仓。持有期内的行情后来修订了，已解算的结果也跟着重算。
   验收：`tests/backend/test_outcomes_committee.py::test_weekend_decision_is_bought_at_the_next_close`、

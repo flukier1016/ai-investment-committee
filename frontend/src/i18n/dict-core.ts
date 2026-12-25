@@ -141,7 +141,7 @@ export const dictCore: Record<string, string> = {
     'Arguments are extracted deterministically from the DecisionRecord with traceable refs; no LLM involved.',
   '质疑': 'Challenge', '回应': 'Response',
   '通过质询': 'PASSED', '有保留通过': 'PASSED W/ NOTES', '不予放行': 'BLOCKED',
-  '查看该观点血缘': 'View lineage', '展开全部质询': 'Show all challenges',
+  '查看风控闸门': 'Go to guardrails', '查看该方法的信号': 'View this method’s signal', '展开全部质询': 'Show all challenges',
   '收起': 'Collapse', '共': 'Total', '条质询': ' challenges',
   '风控三视角点评': 'Three Risk Perspectives',
   '同一组后端风控事实，由三种立场分别复核；点评不改变权重或裁决。':

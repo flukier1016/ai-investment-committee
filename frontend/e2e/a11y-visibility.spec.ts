@@ -73,6 +73,62 @@ test('工作台打开时背景不可用，Esc 一次只退一层，焦点回到�
   await expect(drawer).toBeHidden()
 })
 
+test('抽屉开着切换语言，里面的内容也跟着换', async ({ page }) => {
+  await page.goto('/trace')
+  await page.locator('.view-card').filter({ visible: true }).first().click({ timeout: 45_000 })
+  const drawer = page.locator('.drawer')
+  await expect(drawer).toContainText('不确定性')
+  await page.locator('.pref-btn').nth(1).click()
+  await expect(drawer).toContainText('Uncertainty')
+  // 引擎写的理由固定是中文，其余都要换掉
+  const left = await drawer.evaluate((node) => {
+    const copy = node.cloneNode(true) as HTMLElement
+    copy.querySelectorAll('[lang="zh-CN"]').forEach((part) => part.remove())
+    return copy.textContent!.match(/[\u4e00-\u9fff]+/g) ?? []
+  })
+  expect(left).toEqual([])
+})
+
+test('委员会的每条质疑都能点到它说的那一处', async ({ page }) => {
+  await page.goto('/trace')
+  await page.getByRole('button', { name: '展开全部质询' }).click({ timeout: 45_000 })
+  const { decision_id } = await (await page.request.post('/api/decisions/run', { data: { scenario_id: 'recovery_2026' } })).json()
+  const { committee_review } = await (await page.request.get(`/api/decisions/${decision_id}`)).json()
+  const kinds = new Set<string>()
+  const cards = page.locator('.committee-grid details')
+  await expect(cards).toHaveCount(committee_review.challenges.length)
+  for (const [i, challenge] of committee_review.challenges.entries()) {
+    kinds.add(challenge.kind)
+    await cards.nth(i).locator('summary').click()
+    const links = cards.nth(i).getByRole('button')
+    const views: string[] = challenge.refs.view_ids ?? (challenge.refs.view_id ? [challenge.refs.view_id] : [])
+    await expect(links, challenge.id).toHaveCount(Math.max(views.length, 1))
+    for (const [k, id] of views.entries()) {
+      await links.nth(k).click()
+      await expect(page.locator('.drawer .kv', { hasText: '观点ID' }), challenge.id).toContainText(id)
+      await page.keyboard.press('Escape')
+    }
+    if (challenge.kind === 'guardrail') {
+      await links.first().click()
+      await expect(page.locator('.guardrail-panel h2')).toBeInViewport()
+    }
+  }
+  expect([...kinds].sort()).toEqual(['capped', 'conflict', 'guardrail', 'rejected'])
+})
+
+test('手机上抽屉几乎盖住整屏，焦点不会跑到背后', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/trace')
+  await page.locator('.signal-card').first().click({ timeout: 45_000 })
+  await expect(page.locator('.drawer')).toBeVisible()
+  for (let i = 0; i < 12; i += 1) {
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement?.closest('.drawer'))).toBe(true)
+  }
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.drawer')).toBeHidden()
+})
+
 test('从抽屉跳到工作台，直接停在这条观点上', async ({ page }) => {
   await page.goto('/trace')
   const cards = page.locator('.view-card').filter({ visible: true })  // 其余的在折叠的类别里
