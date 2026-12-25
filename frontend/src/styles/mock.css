@@ -357,6 +357,10 @@
       text-wrap: pretty;
     }
 
+    .tilt-grid + .layer-note {
+      margin-top: 8px;
+    }
+
     .target-bar.subtle {
       height: 14px;
       margin: 8px 0 7px;
