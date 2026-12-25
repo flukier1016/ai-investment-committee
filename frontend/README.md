@@ -1,32 +1,23 @@
-# React + TypeScript + Vite
+# Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React 19 + TypeScript + Vite + ECharts. The pages only render what the API returns; every number is computed by the Python engine in `../backend`. How to install and run the whole project is in the [main README](../README.md).
 
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev      # http://localhost:5173, proxies /api to the backend on port 8000
+npm run lint     # Oxlint
+npm run build    # type check (sources and browser tests) and production build
+npx playwright test  # starts the backend and the dev server if they are not running
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+| Path | What it holds |
+| --- | --- |
+| `src/pages/` | The nine modules; `TracePage.tsx` is the main one. |
+| `src/useLoad.ts`, `src/components/LoadError.tsx` | Loading data and showing errors with a retry button. Use these two on every page. |
+| `src/config.ts` | Saved settings and the range of every field, checked against the backend schema by `tests/backend/test_api.py`. |
+| `src/i18n/` | English entries keyed by the Chinese text. `dict-data.ts` covers fixed texts returned by the API. |
+| `src/meta.ts`, `src/styles/` | Colors for both themes. Charts read them from `chartTheme()`; do not write hex values in pages. |
+| `e2e/` | Browser tests: interaction, layout at four widths, contrast, chart pixels and wording in both languages. |
+| `scripts/capture_screenshots.mjs` | Retakes the README images. |
+
+The rules that changes must keep are in the [handoff document](../docs/HANDOFF.md) (in Chinese).

@@ -1,27 +1,38 @@
-// 交付截图：桌面完整长页 + 移动端（决策溯源旗舰页 + 总览）
-// 用法：先启动前后端，再 node scripts/capture_screenshots.mjs [baseURL]
+// 重拍 README 用的截图，写进 docs/images/。改了界面或数值口径之后跑一遍。
+// 用法：先 make build && make backend，再 node scripts/capture_screenshots.mjs [baseURL]
+// 本机没装 Playwright 自带的浏览器时，前面加 PW_CHANNEL=chrome 用已安装的 Chrome
 import { chromium } from '@playwright/test'
-import { mkdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
-const base = process.argv[2] ?? 'http://localhost:5173'
-const outDir = new URL('../../docs/previews/', import.meta.url).pathname
-mkdirSync(outDir, { recursive: true })
+const base = process.argv[2] ?? 'http://127.0.0.1:8000'
+const outDir = fileURLToPath(new URL('../../docs/images/', import.meta.url))
+const desktop = { width: 1440, height: 900 }
+const phone = { width: 390, height: 844 }
 
-const browser = await chromium.launch()
+// 文件名 → 页面、窗口、语言；英文版给 README.md 用
+const shots = [
+  ['trace', '/trace', desktop, 'zh'],
+  ['overview', '/overview', desktop, 'zh'],
+  ['cockpit', '/cockpit', desktop, 'zh'],
+  ['backtest', '/backtest', desktop, 'zh'],
+  ['spread', '/spread-desk', desktop, 'zh'],
+  ['mobile', '/trace', phone, 'zh'],
+  ['trace.en', '/trace', desktop, 'en'],
+  ['cockpit.en', '/cockpit', desktop, 'en'],
+  ['backtest.en', '/backtest', desktop, 'en'],
+]
 
-async function shoot(name, path, viewport, fullPage = true) {
-  const page = await browser.newPage({ viewport })
+const browser = await chromium.launch({ channel: process.env.PW_CHANNEL })
+for (const [name, path, viewport, lang] of shots) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: 'light' })
+  await context.addInitScript((value) => localStorage.setItem('ai_committee_lang_v1', value), lang)
+  const page = await context.newPage()
   await page.goto(`${base}${path}`, { waitUntil: 'networkidle' })
-  await page.waitForSelector('.page-head h2', { timeout: 60000 })
-  await page.waitForFunction(() => !document.querySelector('.loading-block'), { timeout: 60000 })
-  await page.waitForTimeout(1500)
-  await page.screenshot({ path: `${outDir}${name}.png`, fullPage })
-  console.log(`saved ${name}.png`)
-  await page.close()
+  await page.locator('.app-main h1, .app-main h2').first().waitFor({ timeout: 60_000 })
+  await page.waitForFunction(() => !document.querySelector('.loading-block, .error-block'), null, { timeout: 60_000 })
+  await page.waitForTimeout(1500) // 等图表动画走完
+  await page.screenshot({ path: `${outDir}${name}.jpg`, type: 'jpeg', quality: 82 })
+  console.log(`${name}.jpg`)
+  await context.close()
 }
-
-await shoot('trace_desktop_full', '/trace', { width: 1680, height: 1000 })
-await shoot('trace_mobile', '/trace', { width: 390, height: 844 })
-await shoot('overview_desktop', '/', { width: 1680, height: 1000 })
-await shoot('backtest_desktop', '/backtest', { width: 1680, height: 1000 })
 await browser.close()

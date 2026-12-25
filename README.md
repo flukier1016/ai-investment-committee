@@ -15,7 +15,7 @@ This project implements a three-layer investment committee workflow: a Risk Pari
 
 **The included data is fixed-seed synthetic demo data.** This is a research and engineering demonstration, not a live investment service or investment advice. The UI supports Chinese and English; the existing default is Chinese and can be switched in the interface.
 
-<p align="center"><img src="docs/images/trace.jpg" alt="Decision trace dashboard" width="100%"></p>
+<p align="center"><img src="docs/images/trace.en.jpg" alt="Decision trace dashboard" width="100%"></p>
 
 ## Method
 
@@ -37,7 +37,7 @@ The trace displays **L1 signals**, **L2 view assembly and fusion**, and **L3 pro
 - A command-line interface, FastAPI service and container deployment.
 - Experimental model-client infrastructure that is **disabled and disconnected from the decision pipeline by default**. The deterministic engine computes the weights.
 
-<table><tr><td width="50%"><img src="docs/images/cockpit.jpg" alt="Portfolio cockpit"></td><td width="50%"><img src="docs/images/backtest.jpg" alt="Backtest dashboard"></td></tr></table>
+<table><tr><td width="50%"><img src="docs/images/cockpit.en.jpg" alt="Portfolio cockpit"></td><td width="50%"><img src="docs/images/backtest.en.jpg" alt="Backtest dashboard"></td></tr></table>
 
 ## Quick start
 
