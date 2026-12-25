@@ -102,6 +102,9 @@ export interface DecisionChecks {
   omega_positive: boolean
   p_q_omega_rows: number
   macro_staleness_days: number | null
+  /** 协方差实际用了多少个交易日；历史不够长时少于配置的窗口 */
+  cov_observations?: number
+  cov_window_full?: boolean
 }
 
 export interface CommitteeChallenge {

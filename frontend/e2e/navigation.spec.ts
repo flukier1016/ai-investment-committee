@@ -171,6 +171,10 @@ test('配置页可以逐字输入数字，离开时才拉回边界', async ({ pa
   await expect(days).toHaveValue('5')
   await days.blur()
   await expect(days).toHaveValue('120')
+  await days.fill('504')
+  await days.blur()
+  await days.press('ArrowUp')  // 每步 21 个交易日，从现在的值往上加，不从下限数起
+  await expect(days).toHaveValue('525')
 })
 
 test('敞口上限可以清空重填，填 0 就不持有', async ({ page }) => {
@@ -202,8 +206,27 @@ test('结果卡只属于算它的那个情景，链接打开的就是那一份',
   await page.getByRole('button', { name: /重新计算/ }).click({ timeout: 45_000 })
   const link = page.getByRole('link', { name: /查看这次计算/ })
   await expect(link).toHaveAttribute('href', /^\/trace\?decision=dec_20260709_recovery_2026_/, { timeout: 60_000 })
+  // 算完再改参数，旧结果还在，但要说明它是改之前的；改回去就不用说
+  const outdated = page.getByText('在上次计算之后改过')
+  await expect(outdated).toHaveCount(0)
+  const vol = page.getByLabel(/^目标波动率/)
+  await vol.fill('5')
+  await expect(outdated).toBeVisible()
+  await expect(link).toHaveCount(1)
+  await vol.fill('8')
+  await expect(outdated).toHaveCount(0)
   await page.locator('.scenario-picker select').selectOption('stagflation_2022')
   await expect(link).toHaveCount(0)
+  await expect(outdated).toBeVisible()
+})
+
+test('协方差窗口比历史长时，结果里说明没有取满', async ({ page }) => {
+  await page.goto('/config')
+  const days = page.getByLabel('协方差窗口（交易日）')
+  await page.locator('details', { has: days }).locator('summary').click({ timeout: 45_000 })
+  await days.fill('2520')
+  await page.getByRole('button', { name: /重新计算/ }).click()
+  await expect(page.getByText(/只有 \d+ 个交易日的数据，协方差窗口没有取满/)).toBeVisible({ timeout: 60_000 })
 })
 
 test('只有改过的配置才算自定义，固定按默认配置算的页面会说明', async ({ page }) => {

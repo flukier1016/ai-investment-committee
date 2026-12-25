@@ -48,6 +48,11 @@
   验收：`frontend/e2e/a11y-visibility.spec.ts::委员会的每条质疑都能点到它说的那一处`、
   `frontend/e2e/a11y-visibility.spec.ts::抽屉开着切换语言，里面的内容也跟着换`。
 
+- **配置页的结果说清楚是哪一次算的**：算完再改参数，旧结果标明已经过时；协方差窗口比历史长时，写明实际只有多少
+  天；用箭头调数字时从现在的值加减，不再从 504 跳到 519。
+  验收：`frontend/e2e/navigation.spec.ts::结果卡只属于算它的那个情景，链接打开的就是那一份`、
+  `frontend/e2e/navigation.spec.ts::协方差窗口比历史长时，结果里说明没有取满`。
+
 - **周末的决策不再倒回周五买入**：宏观数据常在周末公布，用它做的决策在结果账本里却从上周五收盘起算
   收益；现在按下一个交易日的收盘建仓。持有期内的行情后来修订了，已解算的结果也跟着重算。
   验收：`tests/backend/test_outcomes_committee.py::test_weekend_decision_is_bought_at_the_next_close`、

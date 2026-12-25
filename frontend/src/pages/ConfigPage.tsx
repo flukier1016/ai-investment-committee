@@ -156,9 +156,7 @@ function NumberInput({ value, step, min, max = Infinity, label, onChange }: {
       aria-label={label}
       style={inputStyle}
       value={draft ?? value}
-      step={step}
-      min={min}
-      max={Number.isFinite(max) ? max : undefined}
+      step={step} // 不写 min：浏览器按“min 加整数个步长”取值，504 加一步会变成 519
       onChange={(e) => {
         setDraft(e.target.value)
         const n = e.target.valueAsNumber
@@ -240,20 +238,22 @@ function ConfigForm({ defaults, questions, types }: { defaults: AllocationConfig
   const [capRows, setCapRows] = useState(() => toRows(form.risk_caps_wan))
   const [running, setRunning] = useState(false)
   const [runErr, setRunErr] = useState<Error | null>(null)
-  const [result, setResult] = useState<DecisionTraceBundle | null>(null)
+  const [result, setResult] = useState<{ bundle: DecisionTraceBundle; inputs: string } | null>(null)
   const [answers, setAnswers] = useState<(number | null)[]>(() => questions.map(() => null))
   const [myType, setMyType] = useState<PType | null>(null)
 
   const set = (patch: Partial<AllocationConfig>) => setForm((f) => ({ ...f, ...patch }))
 
+  // 上限为 0 表示剔除该资产，也要带上
+  const config = { ...form, risk_caps_wan: Object.fromEntries(capRows.map((r) => [r.asset, r.wan])) }
+  const inputs = JSON.stringify([scenarioId, config])
+
   const onRun = async () => {
-    // 上限为 0 表示剔除该资产，也要带上
-    const config = { ...form, risk_caps_wan: Object.fromEntries(capRows.map((r) => [r.asset, r.wan])) }
     setRunning(true)
     setRunErr(null)
     setResult(null)
     try {
-      setResult(await api.runDecision(scenarioId, config))
+      setResult({ bundle: await api.runDecision(scenarioId, config), inputs })
       // 只保存后端算得通的配置；和默认一样就不算自定义，别的页面不必再提示
       const custom = Object.entries(defaults).some(([field, value]) =>
         JSON.stringify(value) !== JSON.stringify(config[field as keyof AllocationConfig]))
@@ -295,8 +295,13 @@ function ConfigForm({ defaults, questions, types }: { defaults: AllocationConfig
 
       <ActionCard running={running} onRun={onRun} onReset={onReset} runErr={runErr} />
 
+      {result && result.inputs !== inputs && (
+        <p className="demo-banner" role="status" style={{ margin: 0 }}>
+          {tf('情景或参数在上次计算之后改过，要看新结果请再算一次。', 'The scenario or settings changed after the last run. Run it again to see the new result.')}
+        </p>
+      )}
       {/* 换了情景，上一个情景的结果就不再摆在这里 */}
-      {result?.scenario_id === scenarioId && <ResultCard result={result} />}
+      {result?.bundle.scenario_id === scenarioId && <ResultCard result={result.bundle} />}
 
       <QuizCard
         questions={questions}
@@ -530,6 +535,12 @@ function ResultCard({ result }: { result: DecisionTraceBundle }) {
       </div>
 
       <Conclusion text={result.conclusion} style={{ margin: '0 0 10px', fontSize: 13, lineHeight: 1.7 }} />
+      {result.checks.cov_window_full === false && (
+        <p className="status-warn" style={{ margin: '0 0 10px', fontSize: 12.5 }}>
+          {tf(`这个日期之前只有 ${result.checks.cov_observations} 个交易日的数据，协方差窗口没有取满。`,
+            `Only ${result.checks.cov_observations} trading days of data exist before this date, so the covariance window is not full.`)}
+        </p>
+      )}
 
       <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 4 }}>{t('风控触发情况')}</div>
       {triggered.length === 0 ? (
