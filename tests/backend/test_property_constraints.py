@@ -50,6 +50,7 @@ def _assert_within_limits(weights: dict[str, float], config: AllocationConfig) -
     assert _units(buckets["cn_equity"]) <= math.floor(config.cn_equity_cap * UNIT + 1e-3)
     assert _units(classes["equity"]) <= math.floor(config.equity_class_cap * UNIT + 1e-3)
     assert _units(classes["bond"]) >= math.ceil(config.bond_floor * UNIT - 1e-3)
+    assert units["cash"] >= math.ceil(config.cash_floor * UNIT - 1e-3)
 
 
 @pytest.mark.parametrize("scenario", SCENARIOS)
@@ -94,9 +95,53 @@ def test_backtest_survives_a_tight_volatility_budget(target_vol):
     assert np.isfinite(result["nav"]["committee"]).all()
 
 
+@pytest.mark.parametrize("scenario", SCENARIOS)
+def test_cash_floor_is_a_limit_not_just_a_starting_point(scenario):
+    """配置页写的是“现金下限”：战术观点和债券底仓都不能把现金压到它下面。"""
+    for cash, bond, single in ((0.30, 0.50, 0.10), (0.40, 0.50, 0.15), (0.15, 0.20, 0.10)):
+        config = AllocationConfig(cash_floor=cash, bond_floor=bond, single_asset_cap=single)
+        record = run_decision(scenario, SCENARIOS[scenario], config)
+        _assert_within_limits(record.target_weights, config)
+        assert record.prior.w_strategic["cash"] >= cash - 1e-6
+        line = next(a for a in record.guardrail_actions if a.rule.startswith("cash_floor_"))
+        assert line.rule == f"cash_floor_{pct_label(cash)}"
+        assert line.detail.startswith(f"现金 {record.target_weights['cash']:.1%}，下限")
+    # 债券底仓 60% 加现金下限 50% 超过 100%：说明原因，不悄悄放弃其中一条
+    with pytest.raises(InfeasibleConstraintsError, match="现金下限"):
+        run_decision(scenario, SCENARIOS[scenario], AllocationConfig(
+            cash_floor=0.50, bond_floor=0.60, single_asset_cap=0.20))
+
+
+def test_rounding_never_takes_the_residual_below_the_cash_floor():
+    config = AllocationConfig(cash_floor=0.40, bond_floor=0.20, single_asset_cap=0.15)
+    weights = np.zeros(len(ORDER))
+    weights[ORDER.index("cash")] = 0.40
+    # 九个资产各 1/15：都舍入成 0.066667，合计多出 3 个单位；现金权重最大，却已经在下限上
+    for name in ("cgb10y_fut", "cgb_1_3", "aaa_cp_3y", "gold", "usdcny", "eurusd", "spy",
+                 "copper", "usdjpy"):
+        weights[ORDER.index(name)] = 0.2 / 3
+    rounded = round_within_constraints(weights, ORDER, config)
+    _assert_within_limits(rounded, config)
+    assert rounded["cash"] == 0.40
+
+
+def test_projection_line_agrees_with_the_rules_it_summarises(config, sigma):
+    """“已触发”和“未发生裁剪”不能同时出现：小幅越界也算裁剪。"""
+    target = np.array([run_decision("labels", "2026-07-09", config).target_weights[a] for a in ORDER])
+    gold = ORDER.index("gold")
+    for overshoot in (0.0, 5e-5, 5e-3):
+        # 其余资产等比缩小让出空间，别的约束都还有余量，只有单资产上限会被碰到
+        moved = target * (1 - config.single_asset_cap - overshoot) / (1 - target[gold])
+        moved[gold] = config.single_asset_cap + overshoot
+        _, actions = apply_guardrails(moved, sigma, ORDER, config)
+        by_rule = {a.rule: a.triggered for a in actions}
+        assert by_rule["projection"] is by_rule["single_asset_cap_10%"] is (overshoot > 0)
+
+
 def test_rounding_residual_never_pushes_a_full_group_over_its_limit():
     """最大权重的资产没到自己的上限，但它所在的股票桶已满：残差只能给别的资产。"""
-    config = AllocationConfig(single_asset_cap=0.40, cn_equity_cap=0.35, bond_floor=0.20)
+    config = AllocationConfig(single_asset_cap=0.40, cn_equity_cap=0.35, bond_floor=0.20,
+                              cash_floor=0.0)
     weights = np.zeros(len(ORDER))
     weights[ORDER.index("csi300")] = 0.35
     for name in ("cgb10y_fut", "cgb_1_3", "aaa_cp_3y"):
@@ -167,6 +212,7 @@ def test_projection_is_the_nearest_portfolio_not_just_a_compliant_one(config, si
 
     用对角协方差、只让上限绑定，μ 由二分求出，与求解器逐资产对拍。
     """
+    config = config.model_copy(update={"cash_floor": 0.0})
     diagonal = np.diag(np.diag(sigma))
     target = np.full(len(ORDER), 0.7 / (len(ORDER) - 2))
     target[[ORDER.index("cgb10y_fut"), ORDER.index("gold")]] = 0.15
@@ -193,7 +239,7 @@ def test_guardrail_labels_state_the_configured_limit_exactly():
     default = {a.rule for a in run_decision("labels", "2026-07-09", AllocationConfig())
                .guardrail_actions}
     assert {"single_asset_cap_10%", "max_cn_equity_35%", "max_equity_60%",
-            "bond_floor_20%", "vol_budget_8%"} <= default
+            "bond_floor_20%", "cash_floor_5%", "vol_budget_8%"} <= default
 
 
 @pytest.mark.parametrize("band", [0.0, 0.015, 0.10])

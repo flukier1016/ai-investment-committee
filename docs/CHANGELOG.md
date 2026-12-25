@@ -18,6 +18,15 @@
 
 ## 未发布
 
+- **现金下限真的是下限**：配置页的“现金下限”原先只是战略底仓的起点，债券底仓设得高或战术
+  观点压现金时，目标现金会低于它（下限 50%、债券底仓 60% 时只剩 32.9%，页面不提示）。
+  现在它和债券底仓一样进入投影、6 位舍入和风控清单，两者相加超过 100% 时返回 400 并说明
+  原因。风控清单同时改了两处：“已触发”和“未发生裁剪”不再同时出现；几只资产一起触顶时，
+  “最接近上限”显示哪一只不再由求解噪声决定。
+  验收：`tests/backend/test_property_constraints.py::test_cash_floor_is_a_limit_not_just_a_starting_point`、
+  `tests/backend/test_property_constraints.py::test_rounding_never_takes_the_residual_below_the_cash_floor`、
+  `tests/backend/test_property_constraints.py::test_projection_line_agrees_with_the_rules_it_summarises`。
+
 - **波动预算收得很紧也能求解**：目标波动在 1% 至 3% 时，风控投影的求解器会数值失败，决策
   和回测接口直接返回 500。这是本批放大投影目标时引入的，由独立审查发现；现在换成等价的
   范数约束再解一次，真正不可行的配置仍返回 400 并说明原因。

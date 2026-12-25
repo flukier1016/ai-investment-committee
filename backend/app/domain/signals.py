@@ -19,6 +19,7 @@ from ..schemas.config import AllocationConfig
 from ..schemas.decision import TracedSignal
 from . import risk_parity, universe
 from .covariance import TRADING_DAYS, log_returns
+from .guardrails import pct_label
 from .market_data import MarketSlice
 from .versioning import code_version
 
@@ -87,7 +88,7 @@ def risk_parity_signal(slice_: MarketSlice, config: AllocationConfig,
         inputs=[slice_.input_meta("px:all_27_assets")],
         derivation=f"桶间风险贡献占比 {detail['bucket_risk_contrib']}（投影前，等于风险预算）；"
                    f"投影到约束集后 {detail['adopted_risk_contrib']}；"
-                   f"现金战略底仓 {config.cash_floor:.0%}",
+                   f"现金下限 {pct_label(config.cash_floor)}",
         source_refs=["px:all_27_assets"],
     )
     return signal, weights, detail
