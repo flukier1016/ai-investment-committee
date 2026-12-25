@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -113,6 +115,18 @@ class DecisionRecord(BaseModel):
                                         description="可选输入缺失导致的降级记录（信号弃权等）")
     engine_runtime_ms: float
     code_version: str
+    engine_version: str = Field(default="", description="引擎数值口径版本；旧记录没有")
     created_at: str
     llm_traces: list[str] = Field(default_factory=list)
     approver: str = "pending"
+
+    @property
+    def basis(self) -> str:
+        """结果的计算依据：引擎数值口径加每个输入数据集的内容摘要。
+
+        编号里没有这两项。历史数据被修订或引擎改了算法，同一编号会算出另一份结果，
+        新旧两份靠它区分。
+        """
+        contents = {i.data_id: i.content_hash for s in self.signals_by_id.values() for i in s.inputs}
+        payload = json.dumps([self.engine_version, contents], sort_keys=True)
+        return hashlib.sha256(payload.encode()).hexdigest()[:16]

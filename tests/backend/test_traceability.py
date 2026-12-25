@@ -1,5 +1,7 @@
 """可追溯：页面上出现的每个决策编号都能打开，并且能回到输入数据和参数。"""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
@@ -7,9 +9,10 @@ from typer.testing import CliRunner
 from app.cli import app as cli_app
 from app.domain.market_data import load_slice
 from app.domain.pipeline import run_decision
+from app.domain.versioning import ENGINE_VERSION
 from app.main import app
 from app.schemas.config import AllocationConfig
-from app.services import store
+from app.services import outcomes, store
 from app.services.replay import replay
 
 client = TestClient(app)
@@ -72,6 +75,66 @@ def test_same_id_with_different_inputs_is_refused(record, tmp_path, monkeypatch)
     with pytest.raises(store.DecisionIdCollision):
         store.save(record.model_copy(update=changed))
     assert store.get(record.decision_id).config == record.config, "原记录不受影响"
+
+
+def test_revised_history_replaces_the_stored_result(tmp_path, monkeypatch, rewrite_demo_data):
+    """编号只含最新一行的指纹：历史价格被修订后编号不变，返回的必须是新数据算出的结果。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / "runs" / "outcomes.json")
+    request = {"scenario_id": "stagflation_2022"}
+    before = client.post("/api/decisions/run", json=request).json()
+
+    def revise(frame):
+        frame = frame.copy()
+        frame.loc["2021-11-01":"2022-09-30", "gold"] *= 1.05
+        return frame
+
+    rewrite_demo_data("market_prices.csv", revise)
+    after = client.post("/api/decisions/run", json=request).json()
+    fresh = run_decision("stagflation_2022", "2022-10-14", AllocationConfig())
+    assert after["decision_id"] == before["decision_id"]
+    assert after["target_weights"] == fresh.target_weights != before["target_weights"]
+    assert client.get(f"/api/decisions/{fresh.decision_id}").json()["target_weights"] == fresh.target_weights
+    # 旧记录留档而不是抹掉；同一依据再跑一次不再产生新的留档
+    kept = [json.loads(p.read_text(encoding="utf-8")) for p in (tmp_path / "runs").glob("superseded_*")]
+    assert [k["target_weights"] for k in kept] == [before["target_weights"]]
+    client.post("/api/decisions/run", json=request)
+    assert len(list((tmp_path / "runs").glob("superseded_*"))) == 1
+    entries = outcomes._load()["entries"]
+    assert entries[fresh.decision_id]["target_weights"] == fresh.target_weights
+
+
+def test_engine_upgrade_replaces_records_and_ledger_entries(record_stagflation, tmp_path, monkeypatch):
+    """引擎口径升级后，同一编号不能继续返回旧口径的权重，账本也不能混着两种口径。"""
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / "outcomes.json")
+    old = record_stagflation.model_copy(update={
+        "engine_version": "v0", "target_weights": {"cash": 1.0}})
+    # 更早的记录没有 engine_version 字段，同样算旧口径
+    oldest = json.loads(old.model_dump_json())
+    del oldest["engine_version"]
+    (tmp_path / f"{old.decision_id}.json").write_text(json.dumps(oldest), encoding="utf-8")
+    outcomes.store_pending(old)
+    assert outcomes.resolve_pending() == 1
+
+    assert store.save(record_stagflation).target_weights == record_stagflation.target_weights
+    assert store.get(old.decision_id).engine_version == ENGINE_VERSION
+    outcomes.store_pending(record_stagflation)
+    entry = outcomes._load()["entries"][old.decision_id]
+    assert entry["status"] == "pending" and entry["target_weights"] == record_stagflation.target_weights
+    assert outcomes.resolve_pending() == 1
+    outcomes.store_pending(record_stagflation)
+    assert outcomes._load()["entries"][old.decision_id]["status"] == "resolved", "同一依据不重算"
+
+
+def test_superseded_records_are_bounded(record, tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    monkeypatch.setattr(store, "MAX_DERIVED", 3)
+    for i in range(6):
+        store.save(record.model_copy(update={"engine_version": f"v{i}"}))
+    assert len(list(tmp_path.glob("superseded_*"))) == 3
+    assert store.get(record.decision_id).engine_version == "v5"
+    assert store.count() == len(store.list_index()) == 1, "留档不出现在索引里"
 
 
 def test_content_hash_covers_one_dataset_and_ignores_the_future(rewrite_demo_data):

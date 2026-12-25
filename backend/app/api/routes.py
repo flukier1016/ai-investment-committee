@@ -33,6 +33,7 @@ router = APIRouter(prefix="/api")
 ROOT = Path(__file__).resolve().parents[3]
 DEMO = ROOT / "data" / "demo"
 LEGACY = DEMO / "legacy"
+EVENT_WINDOW_DAYS = 14
 
 
 @lru_cache(maxsize=1)
@@ -71,6 +72,17 @@ class RunRequest(BaseModel):
             return date.fromisoformat(value).isoformat()
         except ValueError as exc:
             raise ValueError("as-of 不是有效日历日期") from exc
+
+
+def _events(asof: str) -> list[dict]:
+    """演示日历里 as-of 起两周内的事件。
+
+    日历只有 2026 年 7 月的一周；历史情景显示它，等于把几年后的日程当成当天的。
+    """
+    start = date.fromisoformat(asof)
+    events = [{**e, "days_to": (date.fromisoformat(e["date"]) - start).days}
+              for e in _legacy("risk_officer_report").get("events", [])]
+    return [e for e in events if 0 <= e["days_to"] <= EVENT_WINDOW_DAYS]
 
 
 def _record(decision_id: str) -> DecisionRecord:
@@ -223,7 +235,6 @@ def cockpit(scenario_id: str = "recovery_2026") -> dict:
     shown = slice(max(seen - 252, 0), seen)
     dd_now = bt["drawdown"][seen - 1] if seen else 0.0
 
-    events = _legacy("risk_officer_report").get("events", [])
     return {
         "scenario": scenario,
         "asof": scenario["asof"],
@@ -249,7 +260,7 @@ def cockpit(scenario_id: str = "recovery_2026") -> dict:
             "weights": record.checks["weight_sum_assets"],
             "attribution": record.checks["attribution_closure"],
         },
-        "events": events,
+        "events": _events(scenario["asof"]),
         "events_note": "事件带来自旧静态页迁移 fixture，仅演示",
         "system_health": {"engine": "ok", "store": "ok",
                           "decisions_stored": store.count()},
@@ -282,19 +293,24 @@ def spread(scenario_id: str = "recovery_2026") -> dict:
     record = run_decision_cached(scenario_id, scenario["asof"], config)
     report["core_guardrails"] = [a.model_dump() for a in record.guardrail_actions]
     report["core_class_weights"] = record.class_weights
-    legacy_risk = _legacy("risk_officer_report")
-    report["events"] = legacy_risk.get("events", [])
+    report["events"] = _events(scenario["asof"])
     report["legacy_note"] = "宏观事件日历来自旧静态页迁移 fixture；策略数字由当前引擎从价格面板现算"
     return report
 
 
 @router.get("/outcomes")
-def outcomes_view(backfill: bool = False) -> dict:
-    """决策-结果闭环账本：命中率与 α 统计。backfill=true 时用回测逐期决策回填全历史。"""
+def outcomes_view(scenario_id: str = "recovery_2026", backfill: bool = False) -> dict:
+    """决策-结果闭环账本：默认配置逐期回测的命中率与 α，只看到情景 as-of 为止。
+
+    样本由回测固定，访客换着参数反复运行改变不了别人看到的命中率。
+    backfill=true 时先用回测逐期决策回填全历史。
+    """
+    scenario = _scenario(scenario_id)
     if backfill:
         outcomes.backfill_from_backtest(AllocationConfig())
     outcomes.resolve_pending()
-    return outcomes.summarize()
+    return {"asof": scenario["asof"], "sample": "默认配置逐期回测",
+            **outcomes.summarize(mode="backtest", asof=scenario["asof"])}
 
 
 @router.get("/scenarios/compare")

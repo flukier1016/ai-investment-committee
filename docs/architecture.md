@@ -96,7 +96,7 @@ docs                  本文档、数据迁移说明、API 样例
 | POST /api/decisions/run | 执行完整链路，落 DecisionRecord，返回 DecisionTraceBundle |
 | GET /api/decisions[/{id}[/record]] | 决策索引 / bundle / 原始记录 |
 | GET /api/decisions/{id}/report | 从不可变记录导出确定性 Markdown 决策纪要 |
-| GET /api/outcomes | 决策-结果闭环账本（命中率、相对等权与 60/40 的 α） |
+| GET /api/outcomes | 默认配置逐期回测的命中率与 α，截至 `scenario_id` 的 as-of；`backfill=true` 先回填 |
 | GET /api/overview · /api/cockpit | 总览 / 驾驶舱（与溯源同数据源） |
 | POST /api/backtest/run | walk-forward 回测（按配置指纹缓存） |
 | GET /api/daily | 日更模拟（免交易带） |
@@ -200,7 +200,8 @@ prompt SHA、response schema SHA 与允许引用集合共同做 canonical SHA-25
    vs 等权/60·40 α、逐观点方向命中（P 加权超额收益方向 vs 观点倾斜方向）、
    五档桶立场方向命中（中性不计分）与象限命中；回测各期一键回填（当前 54 期）。
    账本读-改-原子替换全段由线程锁 + Unix 文件锁串行化，防止并发不同决策
-   相互覆盖。对应 V3 7.4 outcomes analysis。
+   相互覆盖。接口只统计默认配置的逐期回测，访客自己跑的决策照常入账但不进命中率；
+   历史情景只看得到当时已经到期的结果。对应 V3 7.4 outcomes analysis。
 2. **委员会正反检验**（`services/committee.py`，bundle.committee_review）：
    TradingAgents 辩论形态的去 LLM 化——质疑/回应论据全部由规则从
    DecisionRecord 抽取（截断/未采纳/方向冲突/风控触发/输入降级），

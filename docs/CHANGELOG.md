@@ -18,6 +18,23 @@
 
 ## 未发布
 
+- **旧结果不会冒充当前结果**：决策编号里没有引擎版本和完整的数据摘要，历史数据被修订或
+  算法升级后，同一编号仍返回磁盘上的旧结果。现在每条记录写明引擎版本，并与输入数据集的
+  内容摘要合成计算依据；依据不同就重新计算，旧记录改名留档而不是覆盖，结果账本里的旧
+  条目也同时替换。溯源页、纪要和命令行都能看到引擎版本。
+  验收：`tests/backend/test_traceability.py::test_revised_history_replaces_the_stored_result`、
+  `tests/backend/test_traceability.py::test_engine_upgrade_replaces_records_and_ledger_entries`、
+  `tests/backend/test_traceability.py::test_superseded_records_are_bounded`。
+
+- **命中率来自固定样本，历史情景只看当时**：驾驶舱的命中率原先把访客自己跑的决策也算进去，
+  换着参数反复运行就能改变别人看到的数字；切到 2022 年的情景，显示的仍是截至 2026 年的
+  统计和 2026 年 7 月的事件日历。现在只统计默认配置的逐期回测，历史情景只计入当时已经
+  到期的结果，事件只列决策日起两周内的，没有就说明没有。
+  验收：`tests/backend/test_outcomes_committee.py::test_visitors_cannot_move_the_published_hit_rate`、
+  `tests/backend/test_outcomes_committee.py::test_historical_scenario_only_sees_outcomes_known_by_then`、
+  `tests/backend/test_outcomes_committee.py::test_backfill_drops_entries_of_a_retired_default_config`、
+  `tests/backend/test_api.py::test_event_calendar_only_covers_the_two_weeks_after_the_decision`。
+
 - **战略底仓的风险预算用实际持仓计算**：桶间求解原先假设桶内等权、协方差不收缩，实际持有
   的却是逆波动率组合，中国债券投影前的风险贡献只有 8.3%，不到预算的 12.5%，页面却写着
   “等于风险预算”。现在用实际桶内份额聚合同一份收缩协方差，六个桶投影前的风险贡献逐个

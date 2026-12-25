@@ -481,6 +481,7 @@ def write_decision_report(record: DecisionRecord) -> str:
         f"| mode | {_code(record.mode)} |",
         f"| input_fingerprint | {_code(record.input_fingerprint)} |",
         f"| code_version | {_code(record.code_version)} |",
+        f"| engine_version | {_code(record.engine_version or '旧记录未记录')} |",
         f"| created_at | {_code(record.created_at)} |",
         f"| engine_runtime_ms | {_code(_number(record.engine_runtime_ms))} |",
         f"| approver | {_code(record.approver)} |",

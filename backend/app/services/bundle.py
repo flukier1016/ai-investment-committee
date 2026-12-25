@@ -69,5 +69,6 @@ def to_bundle(record: DecisionRecord) -> dict:
         "input_fingerprint": record.input_fingerprint,
         "engine_runtime_ms": record.engine_runtime_ms,
         "code_version": record.code_version,
+        "engine_version": record.engine_version,
         "created_at": record.created_at,
     }

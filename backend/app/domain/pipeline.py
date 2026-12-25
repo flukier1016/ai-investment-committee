@@ -33,7 +33,7 @@ from .guardrails import apply_guardrails, pct_label, round_within_constraints
 from .labels import BUCKET_ZH
 from .market_data import DataError, MarketSlice, load_slice
 from .stance import bucket_stances_from_weights, stance_direction
-from .versioning import code_version
+from .versioning import ENGINE_VERSION, code_version
 
 
 # 归因逐段舍入到 6 位后允许的最大残差：每段最多 0.5e-6，一桶不超过十余段。
@@ -232,6 +232,7 @@ def run_decision(scenario_id: str, asof: str, config: AllocationConfig,
         degraded_inputs=degraded_inputs,
         engine_runtime_ms=round(runtime_ms, 1),
         code_version=code_version(),
+        engine_version=ENGINE_VERSION,
         created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
     )
     return record

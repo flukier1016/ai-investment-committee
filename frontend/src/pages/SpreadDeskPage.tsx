@@ -436,7 +436,8 @@ export default function SpreadDeskPage() {
             {/* d. 宏观事件日历 */}
             <div className="app-card" style={{ marginTop: 14 }}>
               <h3>{t('宏观事件日历')}</h3>
-              <div className="table-scroll">
+              {data.events.length === 0 && <div className="small">{t('演示日历没有这个日期附近的事件')}</div>}
+              {data.events.length > 0 && <div className="table-scroll">
                 <table className="data-table">
                   <thead>
                     <tr><th>{t('日期')}</th><th>{t('事件')}</th><th>{t('距今')}</th></tr>
@@ -453,7 +454,7 @@ export default function SpreadDeskPage() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </div>}
               <div className="kpi-label" style={{ marginTop: 8 }}>{data.legacy_note}</div>
             </div>
           </section>

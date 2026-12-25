@@ -6,8 +6,8 @@
    条目，用 point-in-time 价格解算——组合实现收益、vs 等权/60·40 基准 α、
    逐观点方向命中、桶立场方向命中、宏观象限命中；
 3. JSON 原子写（tmp + os.replace），不因未到期而删除 pending；超出 MAX_ENTRIES 才淘汰最早的；
-4. backfill_from_backtest() 用 walk-forward 回测的逐期决策一次性回填全历史，
-   立即得到有统计意义的命中率。
+4. backfill_from_backtest() 用 walk-forward 回测的逐期决策回填全历史；页面上的命中率
+   只统计这一份固定样本，访客自己跑的决策照常入账、到期解算，但不进统计。
 
 这满足 V3 第 7.4 节 outcomes analysis / 运行时监控「信号命中率」维度
 （SR 2026-02 三项核心能力之一）。无任何 LLM 参与。
@@ -154,6 +154,7 @@ def make_pending(record: DecisionRecord) -> dict:
         "scenario_id": record.scenario_id,
         "mode": record.mode,
         "asof": record.asof[:10],
+        "basis": record.basis,
         "status": "pending",
         "target_weights": record.target_weights,
         "bucket_stances": _record_bucket_stances(record),
@@ -170,6 +171,19 @@ def make_pending(record: DecisionRecord) -> dict:
     }
 
 
+def _put(entries: dict[str, dict], snapshot: dict) -> str:
+    """写入一条决策快照，返回 added / updated / unchanged。
+
+    已有条目不重复写；但它若是旧引擎口径或修订前的数据算的，权重和立场都已过时，
+    换成新快照重新等待解算，否则新旧两种口径会混在同一个命中率里。
+    """
+    entry = entries.get(snapshot["decision_id"])
+    if entry is None or entry.get("basis") != snapshot["basis"]:
+        entries[snapshot["decision_id"]] = snapshot
+        return "added" if entry is None else "updated"
+    return "updated" if _merge_snapshot_stances(entry, snapshot) else "unchanged"
+
+
 def _merge_snapshot_stances(entry: dict, snapshot: dict) -> bool:
     """保留账本已有桶，并从确定性快照补齐旧/部分立场字段。"""
     current = entry.get("bucket_stances") or {}
@@ -181,18 +195,13 @@ def _merge_snapshot_stances(entry: dict, snapshot: dict) -> bool:
 
 
 def store_pending(record: DecisionRecord) -> None:
-    """决策落库后追加 pending 条目（幂等：已存在即跳过，绝不覆盖已解算条目）。"""
+    """决策落库后追加 pending 条目（幂等：同一依据的条目已存在即跳过，不覆盖已解算结果）。"""
     snapshot = make_pending(record)
     with _outcomes_lock():
         data = _load()
-        if record.decision_id in data["entries"]:
-            entry = data["entries"][record.decision_id]
-            if _merge_snapshot_stances(entry, snapshot):
-                _atomic_write(OUTCOMES_PATH, data)
-            return
-        data["entries"][record.decision_id] = snapshot
-        _trim(data["entries"])
-        _atomic_write(OUTCOMES_PATH, data)
+        if _put(data["entries"], snapshot) != "unchanged":
+            _trim(data["entries"])
+            _atomic_write(OUTCOMES_PATH, data)
 
 
 def _bucket_stance_hits(entry: dict, rel: pd.Series, benchmark_return: float) -> list[dict]:
@@ -313,38 +322,44 @@ def backfill_from_backtest(config) -> int:
     from ..domain.backtest import _rebalance_dates
     from ..domain.pipeline import run_decision_cached
 
-    snapshots = []
-    for d in _rebalance_dates(config.rebalance):
-        record = run_decision_cached("backtest", d.date().isoformat(), config, mode="backtest")
-        snapshots.append((record.decision_id, make_pending(record)))
+    snapshots = [make_pending(run_decision_cached("backtest", d.date().isoformat(), config,
+                                                  mode="backtest"))
+                 for d in _rebalance_dates(config.rebalance)]
 
     # 快照计算不占锁；只在 fresh load 后合并与原子替换，避免覆盖并发新增条目。
     with _outcomes_lock():
         data = _load()
-        added = 0
-        changed = False
-        for decision_id, snapshot in snapshots:
-            if decision_id not in data["entries"]:
-                data["entries"][decision_id] = snapshot
-                added += 1
-                changed = True
-            else:
-                changed = _merge_snapshot_stances(
-                    data["entries"][decision_id], snapshot) or changed
-        if changed:
+        entries = data["entries"]
+        results = [_put(entries, snapshot) for snapshot in snapshots]
+        # 默认参数变过之后，旧参数的逐期条目不再属于这份样本
+        current = {snapshot["decision_id"] for snapshot in snapshots}
+        dropped = [k for k, e in entries.items() if e.get("mode") == "backtest" and k not in current]
+        for key in dropped:
+            del entries[key]
+        if dropped or set(results) - {"unchanged"}:
             _atomic_write(OUTCOMES_PATH, data)
 
     # 不在持锁区递归取锁；resolve_pending 会自行 fresh load 并锁住完整 RMW。
     resolve_pending()
-    return added
+    return results.count("added")
 
 
-def summarize() -> dict:
-    """聚合统计：整体与分方法命中率、平均 α、象限命中率。"""
+def summarize(mode: str | None = None, asof: str | None = None) -> dict:
+    """聚合统计：整体与分方法命中率、平均 α、象限命中率。
+
+    mode 只统计一类决策。asof 只看到那一天：之后才做的决策不计，之后才到期的算待解算，
+    历史情景因此不会用当时还不知道的结果评价自己。
+    """
     with _outcomes_lock():
-        entries = list(_load()["entries"].values())
-    resolved = [e for e in entries if e.get("status") == "resolved"]
-    pending = [e for e in entries if e.get("status") == "pending"]
+        entries = [e for e in _load()["entries"].values()
+                   if (mode is None or e.get("mode") == mode)
+                   and (asof is None or e["asof"] <= asof)]
+    resolved, pending = [], []
+    for e in entries:
+        if e.get("status") == "resolved" and (asof is None or e["resolved_span"]["end"] <= asof):
+            resolved.append(e)
+        elif e.get("status") in ("pending", "resolved"):
+            pending.append(e)
 
     method_stats: dict[str, dict] = {}
     for e in resolved:

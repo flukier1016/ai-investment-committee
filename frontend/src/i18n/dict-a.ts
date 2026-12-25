@@ -129,6 +129,8 @@ export const dictA: Record<string, string> = {
   '权重漂移与免交易带': 'Weight Drift & No-Trade Band',
   '带宽': 'Band',
   '未来事件带': 'Upcoming Events',
+  '演示日历没有这个日期附近的事件': 'The demo calendar has no events around this date',
+  '事件带来自旧静态页迁移 fixture，仅演示': 'Demo fixture migrated from the old static page',
   '今日': 'Today',
   '闭合检查与系统健康': 'Closure Checks & System Health',
   '权重合计闭合': 'Weight sum closure',

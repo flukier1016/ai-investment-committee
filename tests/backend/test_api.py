@@ -1,5 +1,7 @@
 """API 层测试：11 个端点的契约与一致性。"""
 
+from datetime import date
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -96,6 +98,18 @@ def test_spread_desk_isolated():
     assert len(data["strategies"]) == 5
     assert "独立叠加账本" in data["constraints"]["isolation"]
     assert all("z" in s for s in data["strategies"])
+
+
+@pytest.mark.parametrize("scenario,asof", [("recovery_2026", "2026-07-09"),
+                                           ("stagflation_2022", "2022-10-14")])
+def test_event_calendar_only_covers_the_two_weeks_after_the_decision(scenario, asof):
+    """演示日历只有 2026 年 7 月的一周：2022 年的情景不能显示它，更不能写成“几天后”。"""
+    for path in ("/api/cockpit", "/api/spread-desk"):
+        events = client.get(path, params={"scenario_id": scenario}).json()["events"]
+        assert bool(events) is asof.startswith("2026")
+        for event in events:
+            gap = (date.fromisoformat(event["date"]) - date.fromisoformat(asof)).days
+            assert event["days_to"] == gap and 0 <= gap <= 14
 
 
 def test_backtest():

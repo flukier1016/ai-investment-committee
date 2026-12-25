@@ -534,6 +534,7 @@ def trace_command(
         ("mode", record.mode),
         ("input_fingerprint", record.input_fingerprint),
         ("code_version", record.code_version),
+        ("engine_version", record.engine_version or "旧记录未记录"),
     ):
         metadata.add_row(field, str(value))
     console.print(metadata)

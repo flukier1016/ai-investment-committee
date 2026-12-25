@@ -177,7 +177,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
       </div>
 
       <div className="page-grid grid-2">
-        <OutcomesCard />
+        <OutcomesCard scenarioId={data.scenario.id} />
         <div className="app-card">
           <h3>{t('净值走势（模拟期）')}</h3>
           <Chart label={t('净值走势（模拟期）')} option={navOption} height={320} />
@@ -197,7 +197,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
         <div className="app-card">
           <h3>{t('未来事件带')}</h3>
           <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
-            {(data.events ?? []).map((ev: { date: string; name: string; days_to: number }) => (
+            {data.events.map((ev: { date: string; name: string; days_to: number }) => (
               <div
                 key={`${ev.date}-${ev.name}`}
                 style={{
@@ -216,7 +216,11 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
               </div>
             ))}
           </div>
-          {data.events_note && <div style={{ ...subNote, marginTop: 8 }}>{data.events_note}</div>}
+          <div style={{ ...subNote, marginTop: 8 }}>
+            {data.events.length === 0
+              ? t('演示日历没有这个日期附近的事件')
+              : t('事件带来自旧静态页迁移 fixture，仅演示')}
+          </div>
         </div>
 
         <div className="app-card">
@@ -303,12 +307,16 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
   )
 }
 
-function OutcomesCard() {
+function OutcomesCard({ scenarioId }: { scenarioId: string }) {
   const [data, setData] = useState<Record<string, any> | null>(null)
   const [err, setErr] = useState('')
   useEffect(() => {
-    api.outcomes(true).then(setData).catch((e: Error) => setErr(e.message))
-  }, [])
+    let alive = true
+    api.outcomes(scenarioId)
+      .then((d) => { if (alive) setData(d) })
+      .catch((e: Error) => { if (alive) setErr(e.message) })
+    return () => { alive = false }
+  }, [scenarioId])
   if (err) return null
   if (!data) return <div className="app-card"><h3>{t('决策命中率（结果账本）')}</h3><div className="small">{t('正在解算历史结果…')}</div></div>
   const methods: Array<[string, string]> = [
@@ -317,7 +325,7 @@ function OutcomesCard() {
     <div className="app-card" style={{ gridColumn: '1 / -1' }}>
       <h3>{t('决策命中率（结果账本）')}
         <span className="small" style={{ fontWeight: 400 }}>
-          {t('已解算')} {data.resolved_count} · {t('待解算')} {data.pending_count} · {t('持有期')} {data.horizon_days}{t('个交易日')}
+          {tf('默认配置逐月回测', 'Default config, monthly walk-forward')} · {t('已解算')} {data.resolved_count} · {t('待解算')} {data.pending_count} · {t('持有期')} {data.horizon_days}{t('个交易日')}
         </span>
       </h3>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>

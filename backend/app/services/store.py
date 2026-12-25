@@ -1,7 +1,8 @@
 """不可变 DecisionRecord 存储（结构清晰的本地 JSON）。
 
-每次运行落一个只写一次的 JSON 文件；decision_id 由输入指纹派生，
-相同输入天然幂等（不会产生第二份不同内容的记录）。
+每次运行落一个只写一次的 JSON 文件；decision_id 由输入指纹派生，相同输入幂等。
+历史数据被修订或引擎口径升级后，同一编号会算出另一份结果：编号改指新结果，
+旧记录改名为 superseded_*.json 留档，不就地改写，也不再当成当前结果返回。
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[3]
 RUNS = ROOT / "data" / "runs"
 # 存储上限：公网演示时防止有人换着参数反复运行把磁盘写满；超出后淘汰最早写入的文件
 MAX_RECORDS = int(os.getenv("AIC_MAX_DECISION_RECORDS", "1000"))
-MAX_DERIVED = int(os.getenv("AIC_MAX_DERIVED_RESULTS", "100"))  # 回测和日更缓存，每份最大约 400 KB
+MAX_DERIVED = int(os.getenv("AIC_MAX_DERIVED_RESULTS", "100"))  # 回测、日更缓存和留档各自的上限
 # 编号直接拼进文件名：只放行自己生成的格式，长度留足又不超过文件系统上限
 DECISION_ID = re.compile(r"dec_[A-Za-z0-9_-]{1,120}")
 
@@ -57,7 +58,9 @@ def save(record: DecisionRecord) -> DecisionRecord:
             # 编号只含摘要前缀，返回前核对全量：绝不把别的参数算出的结果当成这次的
             if _identity(stored) != _identity(record):
                 raise DecisionIdCollision(f"编号 {record.decision_id} 已被另一组输入或参数占用")
-            return stored
+            if stored.basis == record.basis:
+                return stored
+            _set_aside(path, stored)
     _evict_oldest("dec_*.json", MAX_RECORDS)
     # 原子写（唯一临时名 + os.replace）：并发请求写同一决策时，
     # 读者永远只能看到完整文件，不会读到半写状态（CI 并发曾暴露此竞态）
@@ -65,6 +68,15 @@ def save(record: DecisionRecord) -> DecisionRecord:
     tmp.write_text(record.model_dump_json(indent=2), encoding="utf-8")
     os.replace(tmp, path)
     return record
+
+
+def _set_aside(path: Path, stored: DecisionRecord) -> None:
+    """旧依据算出的记录改名留档；并发请求可能已经先挪走了它。"""
+    _evict_oldest("superseded_*.json", MAX_DERIVED)
+    try:
+        os.replace(path, path.with_name(f"superseded_{stored.decision_id}_{stored.basis}.json"))
+    except FileNotFoundError:
+        pass
 
 
 def _mtime(path: Path) -> int:

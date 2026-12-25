@@ -88,6 +88,66 @@ def test_backfill_idempotent(isolated_outcomes, config):
         assert s["total"] > 0
 
 
+def _public_outcomes(client, scenario_id: str) -> dict:
+    return client.get("/api/outcomes", params={"scenario_id": scenario_id, "backfill": True}).json()
+
+
+def test_visitors_cannot_move_the_published_hit_rate(tmp_path, monkeypatch):
+    """命中率的样本固定为默认配置逐期回测：访客换着本金反复运行，别人看到的数字不变。"""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.services import store
+
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / "outcomes.json")
+    client = TestClient(app)
+    before = _public_outcomes(client, "recovery_2026")
+    assert before["resolved_count"] > 40
+    for i in range(12):  # 只换本金：权重完全相同，编号各不相同
+        response = client.post("/api/decisions/run", json={
+            "scenario_id": "recovery_2026", "asof": f"2025-06-{16 + i:02d}",
+            "config": {"principal": 1_000_000 + i}})
+        assert response.status_code == 200
+    assert len(outcomes._load()["entries"]) == before["resolved_count"] + before["pending_count"] + 12
+    assert _public_outcomes(client, "recovery_2026") == before
+
+
+def test_historical_scenario_only_sees_outcomes_known_by_then(tmp_path, monkeypatch):
+    """2022 年的情景不能显示 2023 至 2026 年才知道的命中率；到期日在 as-of 之后的算待解算。"""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.services import store
+
+    monkeypatch.setattr(store, "RUNS", tmp_path)
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / "outcomes.json")
+    client = TestClient(app)
+    full = _public_outcomes(client, "recovery_2026")
+    then = _public_outcomes(client, "stagflation_2022")
+    assert then["asof"] == "2022-10-14"
+    entries = outcomes._load()["entries"].values()
+    known = [e for e in entries
+             if e["status"] == "resolved" and e["resolved_span"]["end"] <= "2022-10-14"]
+    made = [e for e in entries if e["asof"] <= "2022-10-14"]
+    assert 0 < then["resolved_count"] == len(known) < full["resolved_count"]
+    assert then["pending_count"] == len(made) - len(known)
+    assert all(e["resolved_span"]["end"] <= "2022-10-14" for e in then["entries"])
+    assert then["avg_alpha_vs_equal"] == pytest.approx(
+        sum(e["alpha_vs_equal"] for e in known) / len(known), abs=1e-5)
+
+
+def test_backfill_drops_entries_of_a_retired_default_config(tmp_path, monkeypatch, config):
+    monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / "outcomes.json")
+    retired = run_decision("backtest", "2024-03-29", AllocationConfig(target_vol=0.07), mode="backtest")
+    visitor = run_decision("recovery_2026", "2024-03-29", AllocationConfig(target_vol=0.07))
+    for record in (retired, visitor):
+        outcomes.store_pending(record)
+    outcomes.backfill_from_backtest(config)
+    entries = outcomes._load()["entries"]
+    assert retired.decision_id not in entries and visitor.decision_id in entries
+
+
 def test_committee_review_refs_are_traceable(config):
     record = run_decision("stagflation_2022", "2022-10-14", config)
     review = build_committee_review(record)
