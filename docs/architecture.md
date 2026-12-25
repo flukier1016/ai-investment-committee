@@ -24,8 +24,8 @@ make build     # 构建 frontend/dist（backend 同端口托管，单进程部�
 data/demo（合成行情 / 宏观(point-in-time 发布日) / ERP 输入）
   → MarketSlice as-of 切片 + sha256 输入指纹        market_data.py
   → 协方差（对数收益 + 线性收缩 + 年化）             covariance.py
-  → Risk Parity 战略底仓（四大类风险预算 ERC
-    + 桶内逆波动率 + 约束式投影）                   risk_parity.py
+  → Risk Parity 战略底仓（桶内逆波动率 + 四大类
+    风险预算 ERC + 约束式投影）                     risk_parity.py
   → TSMOM / Clock / ERP 战术信号（TracedSignal，
     无效资产显式 abstain）                          signals.py
   → 观点标准化：P 腿归一、Q = P·π + 信号倾斜、
@@ -33,7 +33,8 @@ data/demo（合成行情 / 宏观(point-in-time 发布日) / ERP 输入）
   → Black-Litterman：π = δΣw_RP，μ_BL 后验，
     He-Litterman λ + 方向纪律 + Idzorek 倾斜上限     black_litterman.py
   → 风控投影：min ‖w−w_uncon‖_{Σ+εI} s.t. 约束集
-    （long-only/单资产/桶/大类/债券底仓/波动预算）    guardrails.py (CVXPY)
+    （long-only/单资产/桶/大类/债券底仓/现金下限/
+    波动预算）                                      guardrails.py (CVXPY)
   → 27 明细资产 → 7 桶 → 5 大类（严格闭合）
   → 归因：prior + Σ观点段 + 风控段 = target          pipeline.py
   → 桶立场：target − Risk Parity prior 映射为五档      stance.py

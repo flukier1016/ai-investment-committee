@@ -25,6 +25,7 @@ from app.domain.risk_parity import (
     risk_contributions,
     strategic_weights,
 )
+from app.schemas.config import AllocationConfig
 
 
 def _random_covariance(rng: np.random.Generator, n: int) -> np.ndarray:
@@ -107,11 +108,39 @@ def test_intra_bucket_inverse_vol_respects_cap_and_sums_to_one():
     assert weights["credit"] / weights["bond"] == pytest.approx(0.05 / 0.04)
 
 
+@pytest.mark.parametrize("asof", ["2022-10-14", "2024-04-30", "2026-07-09"])
+@pytest.mark.parametrize("shrinkage", [0.0, 0.2, 1.0])
+def test_unconstrained_book_really_has_the_budgeted_risk(asof, shrinkage):
+    """约束都不绑定时，落库底仓本身在资产级协方差上的桶风险贡献就等于预算。
+
+    旧实现用桶内等权组合去求桶权重，实际持有的却是逆波动率组合：中国债券的风险贡献
+    只有约 8%，不到预算 12.5% 的七成，页面却写着“等于风险预算”。
+    """
+    order = universe.asset_ids()
+    config = AllocationConfig(single_asset_cap=1.0, cn_equity_cap=1.0, equity_class_cap=1.0,
+                              bond_floor=0.0, shrinkage=shrinkage)
+    sigma = shrunk_covariance(load_slice(asof).prices, order, config.cov_window_days, shrinkage)
+    weights, detail = strategic_weights(sigma, order, config)
+    held = np.array([weights[a] for a in order])
+    by_bucket = universe.aggregate_to_buckets(
+        dict(zip(order, held * (sigma @ held) / (held @ sigma @ held), strict=True)))
+    for bucket, budget in RISK_BUDGETS.items():
+        assert by_bucket[bucket] == pytest.approx(budget, abs=2e-5), bucket
+    assert detail["bucket_risk_contrib"] == detail["adopted_risk_contrib"] == RISK_BUDGETS
+    assert weights["cash"] == pytest.approx(config.cash_floor, abs=2e-6)
+    # 桶内：没有触到 50% 上限的资产之间，权重与波动率的乘积相等
+    vols = dict(zip(order, np.sqrt(np.diag(sigma)), strict=True))
+    for bucket in RISK_BUDGETS:
+        members = universe.assets_in_bucket(bucket)
+        total = sum(weights[a] for a in members)
+        free = [weights[a] * vols[a] for a in members if weights[a] / total < INTRA_BUCKET_CAP - 1e-4]
+        assert max(free, default=1.0) == pytest.approx(min(free, default=1.0), rel=2e-3)
+
+
 def test_strategic_signal_discloses_contributions_before_and_after_projection(record, config):
     slice_, order = load_slice("2026-07-09"), universe.asset_ids()
     sigma = shrunk_covariance(slice_.prices, order, config.cov_window_days, config.shrinkage)
-    _, detail = strategic_weights(slice_.prices, config.cov_window_days, config.cash_floor,
-                                  sigma_assets=sigma, asset_order=order, config=config)
+    _, detail = strategic_weights(sigma, order, config)
     assert detail["bucket_risk_contrib"] == RISK_BUDGETS
     # 投影后的数字必须能由落库底仓独立复算，且确实偏离了风险预算
     prior = np.array([record.prior.w_strategic[a] for a in order])

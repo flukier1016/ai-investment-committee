@@ -64,12 +64,10 @@ def abstain_signal(slice_: MarketSlice, method: str, reason: str) -> TracedSigna
     )
 
 
-def risk_parity_signal(slice_: MarketSlice, config: AllocationConfig,
-                       sigma=None, asset_order=None) -> tuple[TracedSignal, dict[str, float], dict]:
+def risk_parity_signal(slice_: MarketSlice, config: AllocationConfig, sigma: np.ndarray,
+                       asset_order: list[str]) -> tuple[TracedSignal, dict[str, float], dict]:
     """返回 (信号, 27资产战略权重, 推导细节)。"""
-    weights, detail = risk_parity.strategic_weights(
-        slice_.prices, config.cov_window_days, config.cash_floor,
-        sigma_assets=sigma, asset_order=asset_order, config=config)
+    weights, detail = risk_parity.strategic_weights(sigma, asset_order, config)
     bucket_w = universe.aggregate_to_buckets(weights)
     signal = TracedSignal(
         signal_id=_sig_id(slice_, "rp"),
@@ -78,7 +76,7 @@ def risk_parity_signal(slice_: MarketSlice, config: AllocationConfig,
         asof=slice_.asof.isoformat(),
         values={k: round(v, 4) for k, v in bucket_w.items()},
         strength={}, confidence=0.85, horizon_days=252,
-        rationale="估计 26 个风险资产协方差，桶间等风险贡献、桶内逆波动率，汇总为 7 个展示桶的战略底仓。",
+        rationale="估计 26 个风险资产协方差，四大类等风险贡献、桶内逆波动率，投影到约束内后汇总为 7 个展示桶的战略底仓。",
         abstain=[],
         agent_id="risk_parity_expert", agent_version=AGENT_VERSION,
         code_version=code_version(),
