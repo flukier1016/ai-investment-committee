@@ -23,6 +23,7 @@ interface DeskStrategy {
   note: string
   z: number
   state: string
+  position: -1 | 0 | 1  // −1 做收敛 / 0 空仓 / +1 做走阔
   legs: Record<string, number>
   trailing_2y: { sharpe: number; ann: number; trades: number }
   recent_trades: DeskTrade[]
@@ -55,8 +56,22 @@ interface DeskData {
   thresholds: { open: number; close: number; z_window_days: number; rule: string }
   strategies: DeskStrategy[]
   scoreboard: ScoreRow[]
-  overlay_ledger: { dates: string[]; nav: number[]; gross_exposure: number; gross_cap: number; accounting: string }
-  constraints: { allow_net_short: boolean; gross_exposure_cap: number; overlay_risk_budget: number; isolation: string }
+  overlay_ledger: {
+    dates: string[]
+    nav: number[]
+    gross_exposure: number
+    net_exposure: number
+    gross_cap: number
+    realized_vol: number
+    accounting: string
+  }
+  constraints: {
+    gross_exposure_cap: number
+    overlay_risk_budget: number
+    within_gross_cap: boolean
+    within_risk_budget: boolean
+    isolation: string
+  }
   core_guardrails: Guardrail[]
   core_class_weights: Record<string, number>
   events: MacroEvent[]
@@ -87,6 +102,23 @@ function StateBadge({ state }: { state: string }) {
       <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor' }} />
       {t(state)}
     </span>
+  )
+}
+
+/** 叠加台的一条限额：左边名称，右边“实际 / 上限”与是否合规（文字 + 颜色）。 */
+function LimitRow({ label, value, ok }: { label: string; value: string; ok?: boolean }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '7px 0', borderBottom: '1px solid var(--line)', fontSize: 12.5 }}>
+      <span>{label}</span>
+      <span style={{ whiteSpace: 'nowrap' }}>
+        <b className="mono">{value}</b>
+        {ok !== undefined && (
+          <span className={ok ? 'status-ok' : 'status-warn'} style={{ marginLeft: 8 }}>
+            {ok ? t('✓ 通过') : t('⚠ 触发')}
+          </span>
+        )}
+      </span>
+    </div>
   )
 }
 
@@ -192,7 +224,7 @@ export default function SpreadDeskPage() {
                           </td>
                           <td><StateBadge state={s.state} /></td>
                           <td>
-                            {legKeys.map((k) => {
+                            {s.position === 0 ? <span style={{ color: 'var(--muted)' }}>{t('空仓')}</span> : legKeys.map((k) => {
                               const v = s.legs[k]
                               return (
                                 <span key={k} className={`mono ${v >= 0 ? 'pos' : 'neg'}`} style={{ marginRight: 10, whiteSpace: 'nowrap' }}>
@@ -381,18 +413,17 @@ export default function SpreadDeskPage() {
               {/* c. constraints */}
               <div className="app-card">
                 <h3>{t('叠加台约束')}</h3>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderBottom: '1px solid var(--line)', fontSize: 12.5 }}>
-                  <span>{t('允许净做空')}</span>
-                  <b>{data.constraints.allow_net_short ? t('是') : t('否')}</b>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderBottom: '1px solid var(--line)', fontSize: 12.5 }}>
-                  <span>{t('总敞口上限')}</span>
-                  <b className="mono">{fmtPct(data.constraints.gross_exposure_cap, 0)}</b>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderBottom: '1px solid var(--line)', fontSize: 12.5 }}>
-                  <span>{t('叠加风险预算')}</span>
-                  <b className="mono">{fmtPct(data.constraints.overlay_risk_budget, 0)}</b>
-                </div>
+                <LimitRow
+                  label={t('总敞口 / 上限')}
+                  value={`${fmtPct(data.overlay_ledger.gross_exposure, 0)} / ${fmtPct(data.constraints.gross_exposure_cap, 0)}`}
+                  ok={data.constraints.within_gross_cap}
+                />
+                <LimitRow
+                  label={t('近两年年化波动 / 预算')}
+                  value={`${fmtPct(data.overlay_ledger.realized_vol, 1)} / ${fmtPct(data.constraints.overlay_risk_budget, 0)}`}
+                  ok={data.constraints.within_risk_budget}
+                />
+                <LimitRow label={t('净敞口（多空相抵后）')} value={fmtSignedPct(data.overlay_ledger.net_exposure, 1)} />
                 <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
                   {tf('账本隔离：', 'Ledger isolation: ')}{data.constraints.isolation}
                 </p>

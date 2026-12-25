@@ -18,6 +18,18 @@
 
 ## 未发布
 
+- **利差台统一仓位口径**：状态、多空腿、总敞口和叠加净值改为同一次逐日模拟的结果。
+  原先状态写“做收敛”（应当做空比价）时腿却显示做多分子，没有持仓的策略也计入总
+  敞口，净值按每个策略 100% 名义滚动而页面只显示约 10% 的腿，2025 情景近两年净值
+  因此掉到 0.26。现在每个策略两腿名义合计占净值 10%，按开仓日可见的波动率倒数分配，
+  仓位方向决定腿的正负，空仓显示“空仓”；z 一天内越过平仓带也会平仓；开平仓各按
+  成交名义收 10bp。叠加台约束改为展示实际总敞口、净敞口和近两年波动是否在限额内，
+  去掉从未执行的“允许净做空：否”。
+  验收：`tests/backend/test_spread_desk.py::test_convergence_trade_matches_hand_calculation`、
+  `tests/backend/test_spread_desk.py::test_jump_through_the_close_band_still_closes_the_trade`、
+  `tests/backend/test_spread_desk.py::test_state_legs_and_exposure_describe_the_same_position`、
+  `tests/backend/test_spread_desk.py::test_open_position_pnl_can_be_replayed_from_prices_and_legs`。
+
 - **回测与驾驶舱口径修正**：净值从首个调仓日的 1.0 起算，首日亏损计入最大回撤
   （委员会 −4.48% 改为 −4.52%）；数据最后一天不再当成调仓日，它没有持有期却曾
   计入换手（年化换手 0.972 改为 0.967，回测 55 期改为 54 期）；驾驶舱年内涨跌改用
