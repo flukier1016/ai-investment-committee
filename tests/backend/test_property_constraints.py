@@ -187,6 +187,15 @@ def test_rounding_residual_skips_assets_that_are_already_full():
     assert all(rounded[ORDER[i]] <= 0.1 for i in full)
 
 
+def test_rounding_residual_goes_to_the_largest_holding_with_room():
+    """多出的 1 个单位从现金里扣：对 40% 的仓位是四十万分之一，对最小的一只就大六倍。"""
+    weights = _overweight(cgb10y_fut=0.1, cgb_1_3=0.1, aaa_cp_3y=0.1, gold=0.1,
+                          spy=0.2 / 3, copper=0.2 / 3, lqd=0.2 / 3, cash=0.4)
+    rounded = round_within_constraints(weights, ORDER, AllocationConfig())
+    assert rounded["cash"] == 0.399999
+    assert rounded["spy"] == rounded["copper"] == rounded["lqd"] == 0.066667
+
+
 def test_rounding_repairs_group_limits_or_fails_loudly():
     # 权益大类上限 6%：四个资产各 1.5000006% 会被舍入成 1.500001%，合计越界
     config = AllocationConfig(equity_class_cap=0.06, bond_floor=0.2)

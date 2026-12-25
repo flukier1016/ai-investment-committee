@@ -242,6 +242,20 @@ def test_a_segment_that_is_off_by_one_basis_point_is_not_reported_as_closed(monk
     assert checks["attribution_residual_max"] == pytest.approx(1e-4, rel=0.05)
 
 
+def test_rounding_leftovers_go_to_the_largest_segment(monkeypatch, config):
+    """每段照实四舍五入，凑整的零头只给最大的一段；给最小的一段，它的数字就不可信了。"""
+    exact = []
+    monkeypatch.setattr("app.domain.pipeline.run_bl", lambda *args: exact.append(run_bl(*args)) or exact[-1])
+    record = run_decision("recovery_2026", "2026-07-09", config)
+    order, bucket_of = record.bl_inputs["asset_order"], universe.bucket_of()
+    for bucket, segments in record.attribution.items():
+        largest = max(segments, key=lambda name: abs(segments[name]))
+        for view, contribution in zip(record.bl_inputs["views"], exact[0].view_contribs, strict=True):
+            push = sum(c for a, c in zip(order, contribution) if bucket_of[a] == bucket)
+            if view["view_id"] != largest:
+                assert segments.get(view["view_id"], 0.0) == pytest.approx(push, abs=5.1e-7)
+
+
 def test_posterior_and_volatility_are_rebuilt_from_the_stored_figures(replay):
     record, order, sigma = replay
     prior = np.array([record.prior.w_strategic[a] for a in order])
@@ -316,6 +330,14 @@ def test_momentum_matches_its_definition_and_skips_the_last_month(config):
 def test_momentum_direction_follows_the_trend(drift, direction, config):
     values = tsmom_signal(_slice(_prices(drift)), config)[0].values
     assert set(values.values()) == {direction}
+
+
+def test_a_bucket_speaks_from_a_quarter_of_a_standard_unit(replay, config):
+    """桶内平均分的绝对值到 0.25 才发言，到不了就不说话。"""
+    record, *_ = replay
+    signal, detail = tsmom_signal(load_slice(record.asof), config)
+    for bucket, score in detail["bucket_scores"].items():
+        assert signal.values[bucket] == (np.sign(score) if abs(score) >= 0.25 else 0), bucket
 
 
 def test_momentum_view_only_holds_assets_moving_with_it(replay, config):
