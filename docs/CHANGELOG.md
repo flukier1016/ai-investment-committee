@@ -22,7 +22,7 @@
   推力。滞胀情景里 Black-Litterman 判断中国股票该降 68 个基点，落库的后验却是升 15 个；把看空它的观点调高
   置信度，仓位反而从 0 加到 4.4%。现在上限和方向纪律写进同一个目标函数一起解，提高一条观点的置信度不会再
   削弱它自己，未采纳的观点由 44 条减到 11 条（月度回测 479 条里）。组合年化由 0.60% 到 0.97%，最大回撤由
-  −4.20% 到 −3.75%。
+  −4.20% 到 −3.75%。引擎版本升到 v1.7.0，旧记录打开时按新口径重算。
   验收：`tests/backend/test_property_black_litterman.py::test_raising_confidence_never_weakens_the_view`、
   `tests/backend/test_property_black_litterman.py::test_views_at_a_limit_equal_textbook_views_with_less_confidence`。
 
