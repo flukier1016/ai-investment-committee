@@ -4,7 +4,7 @@
 # make frontend 只启动前端
 # make data     重新生成 Demo 数据（确定性，固定种子）
 # make test     后端测试
-# make e2e      Playwright 交互测试（需先 make dev）
+# make e2e      Playwright 交互测试（自己起后端和前端，先关掉 make dev）
 # make build    构建前端产物（backend 同端口托管）
 
 .PHONY: dev backend frontend data test e2e build install

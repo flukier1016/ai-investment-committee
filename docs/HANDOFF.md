@@ -43,10 +43,13 @@ Risk Parity（唯一战略底仓）
 8. **前端只渲染不重算**：所有业务数字来自 API；前端允许的唯一计算是展示性
    加总校验。
 9. **i18n**：界面中文串为词典键（`frontend/src/i18n/dict-*.ts`），EN 缺项回退中文；
-   引擎生成的叙事长句保持中文。新增 UI 字符串必须包 `t()`/`tf()` 并补词条。
+   引擎写进决策记录的长句保持中文并标 `lang="zh-CN"`；只有最终结论另有英文写法
+   （`components/Conclusion.tsx`，跟着 `pipeline.py` 的 `_conclusion` 走，改句式要两边一起改）。
+   新增 UI 字符串必须包 `t()`/`tf()` 并补词条。
    页面顶层组件必须调用 `usePrefs()` 订阅切换。
 10. **主题**：颜色一律走 CSS 变量（含 `--surface-1..4`），`[data-theme=dark]`
-    有整套暗色 token；不要写死 hex。ECharts 颜色用 `meta.ts` 的 SOLID 常量。
+    有整套暗色 token；不要写死 hex。ECharts 读不到 CSS 变量，
+    颜色从 `meta.ts` 的 `chartTheme()` 取。
 
 ## 三、权威文档优先级（冲突时从上往下服从）
 

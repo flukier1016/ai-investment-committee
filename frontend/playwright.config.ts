@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test'
 
-// 运行前提：后端 8000 与前端 5173 已启动（make dev），
-// 或让 Playwright 复用已运行的服务。
+// Playwright 自己启动后端 8000 和前端 5173。端口上已有服务时会直接复用：
+// 如果那是 make dev 起的后端，整套用例会撞上公开演示的限流（429），先关掉它。
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
