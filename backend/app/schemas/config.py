@@ -19,7 +19,8 @@ class AllocationConfig(BaseModel):
 
     principal: float = Field(default=50_000_000, gt=0, le=1e13, description="账户本金（元）")
     currency: str = Field(default="CNY", pattern="^(CNY|USD)$")
-    target_vol: float = Field(default=0.08, gt=0, le=0.4, description="目标年化波动")
+    # 目标波动率和 τ 的下限是求解仍然可靠的范围，配置页的下限更高
+    target_vol: float = Field(default=0.08, ge=0.0005, le=0.4, description="目标年化波动")
     max_drawdown_tolerance: float = Field(default=0.105, gt=0, le=0.8)
     single_asset_cap: float = Field(default=0.10, gt=0, le=1.0, description="单一明细资产上限")
     cn_equity_cap: float = Field(default=0.35, gt=0, le=1.0, description="中国股票桶上限")
@@ -31,7 +32,7 @@ class AllocationConfig(BaseModel):
     cost_bps_per_side: float = Field(default=10.0, ge=0, le=500, description="单边交易成本（基点）")
     # Black-Litterman 参数（确定性，由代码使用；LLM 不得触碰）
     risk_aversion: float = Field(default=4.8, gt=0, le=100, description="δ 风险厌恶系数")
-    tau: float = Field(default=0.05, gt=0, le=1.0, description="τ 先验不确定性尺度")
+    tau: float = Field(default=0.05, ge=1e-7, le=1.0, description="τ 先验不确定性尺度")
     max_view_tilt: float = Field(default=0.05, gt=0, le=0.3,
                                  description="单一观点最大权重倾斜 |λ| 上限（Idzorek 2007 式）")
     cov_window_days: int = Field(default=504, ge=120, le=2520, description="协方差滚动窗（交易日）")
