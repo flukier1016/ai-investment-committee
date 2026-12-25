@@ -15,6 +15,7 @@ from app.domain.spread_desk import (
     COST_PER_SIDE,
     GROSS_PER_STRATEGY,
     STRATEGIES,
+    _leg_shares,
     _simulate,
     desk_report,
 )
@@ -102,3 +103,11 @@ def test_open_position_pnl_can_be_replayed_from_prices_and_legs():
         replayed += 1
     assert replayed >= 15
     assert {s["id"] for s in STRATEGIES} == {s["id"] for s in today["strategies"]}
+
+
+def test_lower_volatility_leg_gets_the_larger_share():
+    steps = np.where(np.arange(200) % 2, 1.0, -1.0)
+    pair = pd.DataFrame({"calm": np.exp(np.cumsum(.01 * steps)), "wild": np.exp(np.cumsum(.03 * steps))})
+    shares = _leg_shares(pair).iloc[-1]
+    assert shares["calm"] == pytest.approx(0.75)
+    assert shares["wild"] == pytest.approx(0.25)

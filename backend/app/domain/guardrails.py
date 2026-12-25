@@ -22,8 +22,10 @@ TOL = 1e-6
 METRIC_RIDGE = 2e-3          # 投影度量 Σ + εI 的 ε
 # 投影目标的量级只有 1e-9 左右，低于求解器默认容差：不放大就会提前停在离最优解
 # 几个基点的地方，可行组合也会被挪动。放大不改变最优解，只让容差起作用
-# （按 KKT 条件核对，权重误差从 2e-4 降到 2e-7 以内）。
+# （按 KKT 条件核对，权重误差从 2e-4 降到 2e-7 以内；波动预算绑定时约 2e-6）。
 OBJECTIVE_SCALE = 1e6
+# 波动预算绑得很紧时，上面的写法会让求解器数值失败；换成等价的范数约束再解一次
+FALLBACK_SCALE = 1e4
 WEIGHT_UNITS = 1_000_000     # 落库精度：1 个单位 = 1e-6 权重
 
 
@@ -71,7 +73,7 @@ def project(w_target: np.ndarray, sigma: np.ndarray, asset_order: list[str],
     bond = [idx[a] for a in asset_order if class_map[bucket_map[a]] == "bond"]
 
     w = cp.Variable(n)
-    constraints = [
+    limits = [
         cp.sum(w) == 1,
         w >= 0,
         w <= caps,
@@ -79,14 +81,28 @@ def project(w_target: np.ndarray, sigma: np.ndarray, asset_order: list[str],
         cp.sum(w[equity]) <= config.equity_class_cap,
         cp.sum(w[bond]) >= config.bond_floor,
     ]
+    metric = sigma + METRIC_RIDGE * np.eye(n)
+    attempts = [(OBJECTIVE_SCALE, limits)]
     if vol_cap:
-        constraints.append(cp.quad_form(w, cp.psd_wrap(sigma / config.target_vol ** 2)) <= 1)
-    metric = OBJECTIVE_SCALE * (sigma + METRIC_RIDGE * np.eye(n))
-    problem = cp.Problem(cp.Minimize(cp.quad_form(w - w_target, cp.psd_wrap(metric))), constraints)
-    problem.solve(solver=cp.CLARABEL)
-    if w.value is None or problem.status not in ("optimal", "optimal_inaccurate"):
+        variance = cp.quad_form(w, cp.psd_wrap(sigma / config.target_vol ** 2))
+        values, vectors = np.linalg.eigh(sigma)
+        root = (vectors * np.sqrt(np.maximum(values, 0.0))).T / config.target_vol
+        attempts = [(OBJECTIVE_SCALE, [*limits, variance <= 1]),
+                    (FALLBACK_SCALE, [*limits, cp.norm(root @ w) <= 1])]
+    status = "未求解"
+    for scale, constraints in attempts:
+        problem = cp.Problem(
+            cp.Minimize(cp.quad_form(w - w_target, cp.psd_wrap(scale * metric))), constraints)
+        try:
+            problem.solve(solver=cp.CLARABEL)
+        except cp.SolverError:
+            status = "solver_error"
+            continue
+        status = problem.status
+        break
+    if status not in ("optimal", "optimal_inaccurate") or w.value is None:
         raise InfeasibleConstraintsError(
-            f"风控约束集不可行或求解失败（status={problem.status}）："
+            f"风控约束集不可行或求解失败（status={status}）："
             "请检查单资产上限×资产数 ≥ 债券底仓等约束是否自洽")
     w_proj = np.maximum(np.asarray(w.value).flatten(), 0.0)
     return w_proj / w_proj.sum()

@@ -7,7 +7,11 @@
 
 from __future__ import annotations
 
+import math
+import statistics
+
 import numpy as np
+import pandas as pd
 import pytest
 
 from app.domain import universe
@@ -47,6 +51,27 @@ def test_weights_do_not_change_when_covariance_is_rescaled(scale):
     budgets = np.array(list(RISK_BUDGETS.values()))
     np.testing.assert_allclose(_risk_budget_weights(sigma * scale, budgets),
                                _risk_budget_weights(sigma, budgets), atol=1e-12)
+
+
+def test_covariance_matches_a_hand_calculation():
+    """窗口、对数收益、ddof、年化、收缩方向、现金方差下限逐项对拍，不借用引擎自己的函数。"""
+    moves = {"stock": [.05, -.04, .01, -.02, .015, .03, -.01],
+             "bond": [-.01, .02, .002, -.001, .003, -.002, .001], "cash": [0.0] * 7}
+    prices = pd.DataFrame({a: 100 * np.cumprod([1.0, *(1 + r for r in rs)]) for a, rs in moves.items()})
+    window, shrinkage = 5, 0.2
+    recent = {a: [math.log(1 + r) for r in rs[-window:]] for a, rs in moves.items()}
+    sigma = shrunk_covariance(prices, ["stock", "bond", "cash"], window, shrinkage)
+    assert sigma[0, 0] == pytest.approx(252 * statistics.variance(recent["stock"]), rel=1e-9)
+    assert sigma[0, 1] == sigma[1, 0] == pytest.approx(
+        (1 - shrinkage) * 252 * statistics.covariance(recent["stock"], recent["bond"]), rel=1e-9)
+    assert sigma[2, 2] == 1e-8
+
+
+def test_strategic_budget_is_a_quarter_per_class_split_evenly():
+    """V3 规格的风险预算与桶内上限：改动它们是改方法，不是调参。"""
+    assert RISK_BUDGETS == {"cn_equity": .125, "foreign_equity": .125, "cn_bond": .125,
+                            "foreign_bond": .125, "commodity": .25, "fx": .25}
+    assert INTRA_BUCKET_CAP == 0.50
 
 
 def test_equal_budgets_match_closed_forms():

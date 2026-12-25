@@ -75,6 +75,37 @@ def test_persisted_weights_never_cross_a_limit(scenario):
     assert checked >= 30, "对照：绝大多数组合应当可行"
 
 
+@pytest.mark.parametrize("scenario,target_vol", [
+    ("stagflation_2022", 0.0095), ("overheat_2025", 0.008), ("recovery_2026", 0.0095)])
+def test_tight_volatility_budget_is_solved_not_crashed(scenario, target_vol):
+    """波动预算绑得很紧仍有合规组合：求解器数值失败时必须换写法解出来，不能变成 500。"""
+    config = AllocationConfig(target_vol=target_vol)
+    record = run_decision(scenario, SCENARIOS[scenario], config)
+    _assert_within_limits(record.target_weights, config)
+    assert record.checks["portfolio_vol"] <= target_vol + 1e-4
+    assert record.checks["attribution_closure"] is True
+
+
+@pytest.mark.parametrize("target_vol", [0.010, 0.015, 0.020])
+def test_backtest_survives_a_tight_volatility_budget(target_vol):
+    from app.domain.backtest import _compute
+    result = _compute(AllocationConfig(target_vol=target_vol))
+    assert len(result["nav"]["committee"]) == len(result["dates"])
+    assert np.isfinite(result["nav"]["committee"]).all()
+
+
+def test_rounding_residual_never_pushes_a_full_group_over_its_limit():
+    """最大权重的资产没到自己的上限，但它所在的股票桶已满：残差只能给别的资产。"""
+    config = AllocationConfig(single_asset_cap=0.40, cn_equity_cap=0.35, bond_floor=0.20)
+    weights = np.zeros(len(ORDER))
+    weights[ORDER.index("csi300")] = 0.35
+    for name in ("cgb10y_fut", "cgb_1_3", "aaa_cp_3y"):
+        weights[ORDER.index(name)] = 0.2166663
+    rounded = round_within_constraints(weights, ORDER, config)
+    _assert_within_limits(rounded, config)
+    assert rounded["csi300"] == 0.35
+
+
 def test_rounding_residual_skips_assets_that_are_already_full():
     """最大的几个资产都顶在 10% 上限：残差必须给仍有余量的资产。"""
     config = AllocationConfig()
