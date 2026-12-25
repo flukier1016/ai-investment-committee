@@ -29,7 +29,7 @@ from . import signals as sig_mod
 from . import universe
 from .black_litterman import run_bl
 from .covariance import shrunk_covariance
-from .guardrails import apply_guardrails, pct_label, round_within_constraints
+from .guardrails import apply_guardrails, round_within_constraints
 from .labels import BUCKET_ZH
 from .market_data import DataError, MarketSlice, load_slice
 from .stance import bucket_stances_from_weights, stance_direction
