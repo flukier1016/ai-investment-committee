@@ -1,8 +1,9 @@
 """Demo 数据装载与 point-in-time 切片。
 
-所有下游模块只能通过 MarketSlice 拿数据：切片按 as-of 截断，
+决策引擎只能通过 MarketSlice 拿数据：切片按 as-of 截断，
 宏观数据额外按 publish_date 过滤（发布日晚于 as-of 的数据不可见），
 从结构上杜绝未来函数。切片自带输入指纹（sha256），进入 DecisionRecord。
+回测、日更、周报和结果账本要算决策之后的损益，直接读价格面板，由各自按日期截断。
 """
 
 from __future__ import annotations
@@ -108,6 +109,10 @@ class InsufficientHistoryError(DataError):
     """有数据但历史长度不满足估计窗口——核心输入不可用应整次中止。"""
 
 
+class PriceGapError(DataError):
+    """可见行情里有缺值或非正数——价格是核心输入，中止；绝不拿后面的价格去补。"""
+
+
 class StaleDataError(DataError):
     """最新可见数据距 as-of 超过新鲜度阈值——接真实行情源后启用，目前不会抛出。"""
 
@@ -117,7 +122,7 @@ class ProviderNotConfiguredError(DataError):
 
 
 def visible_prices(asof: str | pd.Timestamp) -> pd.DataFrame:
-    """as-of 当天及以前的价格；历史不够引擎用时抛 DataError。"""
+    """as-of 当天及以前的价格；历史不够引擎用、或者有缺值时抛 DataError。"""
     ts = pd.Timestamp(asof)
     px = _prices().loc[:ts]
     if px.empty:
@@ -126,6 +131,10 @@ def visible_prices(asof: str | pd.Timestamp) -> pd.DataFrame:
         raise InsufficientHistoryError(
             f"as-of {ts.date()} 可见历史仅 {len(px)} 个交易日，"
             f"少于引擎最低要求 {MIN_HISTORY_ROWS} 日（协方差与动量回看窗）")
+    unusable = ~(px > 0)  # 缺值和非正数
+    if unusable.to_numpy().any():
+        day, asset = unusable.stack().idxmax()
+        raise PriceGapError(f"{day.date()} 的 {asset} 没有可用价格")
     return px
 
 

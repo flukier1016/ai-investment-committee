@@ -156,6 +156,12 @@ def tsmom_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedS
     return signal, {"asset_scores": scores, "bucket_scores": bucket_scores}
 
 
+def _require_readings(name: str, *readings: float) -> None:
+    """用到的读数缺一个就弃权：NaN 和任何数比较都是假，不拦住会悄悄变成一个方向。"""
+    if not np.isfinite(readings).all():
+        raise DataError(f"{name}有缺值")
+
+
 def clock_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedSignal, dict]:
     """PMI（增长轴）× CPI（通胀轴）→ 四象限概率。数据不足时抛 DataError，由管线记为降级弃权。"""
     macro = slice_.macro
@@ -163,6 +169,7 @@ def clock_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedS
         raise DataError(f"可见宏观数据仅 {len(macro)} 个月（<6）")
     pmi = macro["pmi_cn"].to_numpy()
     cpi = macro["cpi_yoy_cn"].to_numpy()
+    _require_readings("最近一期或三个月前的 PMI、CPI ", pmi[-1], pmi[-4], cpi[-1], cpi[-4])
     growth_axis = float((pmi[-1] - 50.0) / 2.0 + (pmi[-1] - pmi[-4]) / 1.5)
     inflation_axis = float((cpi[-1] - 2.5) / 1.5 + (cpi[-1] - cpi[-4]) / 0.8)
     raw = {
@@ -213,6 +220,8 @@ def erp_signal(slice_: MarketSlice, config: AllocationConfig) -> tuple[TracedSig
         raise DataError(f"ERP 输入仅 {len(erp)} 个交易日（<60）")
     gap = (erp["csi300_ep"] - erp["cgb10y_yield"]).iloc[-window:]
     current = float(gap.iloc[-1])
+    _require_readings("当天的沪深300 E/P 或 10Y 国债收益率", current)
+    gap = gap.dropna()  # 缺的日子不参加排位
     pct = float((gap <= current).mean())
     upper, lower = 0.70, 0.30
     if pct >= upper:
