@@ -16,7 +16,7 @@ Risk Parity（唯一战略底仓）
 
 - 仓库：`flukier1016/ai-investment-committee`（GitHub，main 分支直接开发，CI 必须绿）
 - 运行：`make install && make dev`（后端 :8000，前端 :5173）；`make test`（后端）；`make e2e`（Playwright）
-- 技术栈：FastAPI + NumPy/SciPy/CVXPY + Pydantic v2 / React + Vite + TS + ECharts / uv + npm
+- 技术栈：FastAPI + NumPy/Pandas/CVXPY + Pydantic v2 / React + Vite + TS + ECharts / uv + npm
 
 ## 二、铁律（违反任何一条 = 改动不合格）
 
@@ -24,9 +24,10 @@ Risk Parity（唯一战略底仓）
    象限枚举+置信度档位、生成叙事解释。LLM 永远不产权重/收益率/Ω/λ。
    契约已预埋在 `backend/app/schemas/llm.py` + `backend/app/services/llm_views.py`，
    任何 LLM 失败路径必须降级为 abstain（弃权），**绝不回退自由文本**。
-2. **确定性与幂等**：相同输入（数据指纹+配置指纹）必须产生相同 decision_id 与
-   逐字节相同的结果。CI 里有专门断言。不要在计算链路引入时钟、随机数、字典序
-   不稳定的迭代。
+2. **确定性与幂等**：数据、配置和引擎版本相同，必须产生相同 decision_id 与逐字节
+   相同的结果，CI 里有专门断言。编号里的指纹只覆盖最后一行数据，判断结果是否还算数
+   要看 `DecisionRecord.basis`。改了数值口径就升 `ENGINE_VERSION`。不要在计算链路引入
+   时钟、随机数、字典序不稳定的迭代。
 3. **闭合不可破**：27 资产权重和=1；聚合到 7 桶=1；聚合到 5 大类=1；
    每桶 `prior + Σ观点段 + 风控段 = target`（容差 1e-6）。舍入先四舍五入，再把残差交给仍有余量的
    最大权重资产，不越过任何上下限（`guardrails.round_within_constraints`）。

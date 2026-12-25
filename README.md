@@ -27,7 +27,7 @@ This project implements a three-layer investment committee workflow: a Risk Pari
 | Tactical | Equity Risk Premium | Forms relative-value views from equity/bond risk-premium signals. |
 | Fusion | Black–Litterman Model | Combines prior and standardized views before deterministic risk projection. |
 
-The trace displays **L1 signals**, **L2 view assembly and fusion**, and **L3 projected weights and attribution**. The allocation is represented as 27 assets, seven buckets and five asset classes. With the same data and configuration fingerprints, the decision ID and weights are reproducible. Contributions and guardrail adjustments reconcile to each bucket target. See [architecture](docs/architecture.md) for the detailed construction rules (Chinese).
+The trace displays **L1 signals**, **L2 view assembly and fusion**, and **L3 projected weights and attribution**. The allocation is represented as 27 assets, seven buckets and five asset classes. The same data, configuration and engine version always give the same decision ID and weights. Contributions and guardrail adjustments reconcile to each bucket target. See [architecture](docs/architecture.md) for the detailed construction rules (Chinese).
 
 ## What is included
 
