@@ -4,7 +4,7 @@
 1. 每次决策落库时写一条 pending 结果条目（幂等，decision_id 为键）；
 2. 任意后续运行调用 resolve_pending()：对「as-of + 持有期」已有价格数据的
    条目，用 point-in-time 价格解算——组合实现收益、vs 等权/60·40 基准 α、
-   逐观点方向命中、桶立场方向命中、宏观象限命中；
+   逐观点方向命中、桶立场方向命中、宏观象限命中；行情修订后按新价格重算；
 3. JSON 原子写（tmp + os.replace），不因未到期而删除 pending；超出 MAX_ENTRIES 才淘汰最早的；
 4. backfill_from_backtest() 用 walk-forward 回测的逐期决策回填全历史；页面上的命中率
    只统计这一份固定样本，访客自己跑的决策照常入账、到期解算，但不进统计。
@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -243,14 +244,25 @@ def _bucket_stance_hits(entry: dict, rel: pd.Series, benchmark_return: float) ->
     return hits
 
 
+def _price_version(prices: pd.DataFrame) -> str:
+    """价格面板的内容摘要：解算过的条目凭它看出行情后来有没有修订。"""
+    days = prices.index.to_numpy("datetime64[D]").astype("<i8")
+    return hashlib.sha256(days.tobytes() + prices.to_numpy("<f8").tobytes()).hexdigest()[:16]
+
+
 def _resolve_entry(entry: dict, prices: pd.DataFrame,
                    dates: pd.DatetimeIndex) -> dict | None:
-    """条目到期则解算；数据不足返回 None（保持 pending）。"""
-    asof = pd.Timestamp(entry["asof"])
-    idx = dates.searchsorted(asof, side="right") - 1
-    if idx < 0 or idx + HORIZON_DAYS >= len(dates):
+    """条目到期则解算；没到期或首尾缺价返回 None（保持 pending）。
+
+    按 as-of 当天收盘建仓。as-of 是休市日就等到下一个交易日：周末公布的宏观数据已经用进
+    决策，不能倒回周五收盘去买。
+    """
+    idx = dates.searchsorted(pd.Timestamp(entry["asof"]), side="left")
+    if idx + HORIZON_DAYS >= len(dates):
         return None
     start, end = dates[idx], dates[idx + HORIZON_DAYS]
+    if not (prices.loc[[start, end]] > 0).to_numpy().all():
+        return None
 
     port = _period_return(entry["target_weights"], start, end, prices)
     bench = {name: _period_return(w, start, end, prices)
@@ -311,23 +323,28 @@ def _enrich_resolved_stance_hits(entry: dict, prices: pd.DataFrame) -> bool:
 
 
 def resolve_pending() -> int:
-    """解算所有到期 pending 条目，返回解算数量。幂等：已 resolved 不重算。"""
+    """解算所有到期条目，返回解算数量。幂等：已 resolved 的不重算，除非行情修订过。"""
     prices = _prices()
     dates = trading_dates()
+    version = _price_version(prices)
     with _outcomes_lock():
         data = _load()
         resolved = 0
         changed = False
         for did, entry in data["entries"].items():
-            if entry.get("status") == "resolved":
+            if entry.get("status") not in ("pending", "resolved"):
+                continue
+            if entry["status"] == "resolved" and entry.get("price_version", version) == version:
                 changed = _enrich_resolved_stance_hits(entry, prices) or changed
                 continue
-            if entry.get("status") != "pending":
-                continue
             result = _resolve_entry(entry, prices, dates)
-            if result is not None:
-                data["entries"][did] = result
+            if result is None:
+                result = {**entry, "status": "pending"}
+            else:
+                result["price_version"] = version
                 resolved += 1
+            if result != entry:
+                data["entries"][did] = result
                 changed = True
         if changed:
             _atomic_write(OUTCOMES_PATH, data)
@@ -443,10 +460,12 @@ def summarize(mode: str | None = None, asof: str | None = None) -> dict:
         "regime_hit_rate": round(float(np.mean([e["regime_hit"] for e in regime_calls])), 4)
         if regime_calls else None,
         "regime_calls": len(regime_calls),
-        "entries": sorted(resolved, key=lambda e: e["asof"], reverse=True)[:24],
+        # price_version 是整张面板的摘要，会随 as-of 之后的数据变，只留在账本里
+        "entries": [{k: v for k, v in e.items() if k != "price_version"}
+                    for e in sorted(resolved, key=lambda e: e["asof"], reverse=True)[:24]],
         "pending": [{"decision_id": e["decision_id"], "asof": e["asof"],
                      "scenario_id": e["scenario_id"]} for e in pending],
-        "note": f"持有期 {HORIZON_DAYS} 个交易日；观点命中 = P 加权超额收益方向 vs 观点倾斜方向；"
+        "note": f"持有期 {HORIZON_DAYS} 个交易日，α 未扣交易成本；观点命中 = P 加权超额收益方向 vs 观点倾斜方向；"
                 "桶立场命中 = 桶内资产等权超额收益方向 vs 最终立场方向（中性不计）；"
                 "全部由确定性代码从 point-in-time 价格解算。",
     }

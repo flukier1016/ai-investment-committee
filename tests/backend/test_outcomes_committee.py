@@ -3,10 +3,12 @@
 对应 V3 第 7.4 节 outcomes analysis 与运行时监控「信号命中率」维度。
 """
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from app.domain import universe
+from app.domain.market_data import _prices, trading_dates
 from app.domain.pipeline import run_decision
 from app.schemas.config import AllocationConfig
 from app.services import outcomes
@@ -66,6 +68,47 @@ def test_view_direction_comes_from_the_persisted_tilt():
     assert outcomes._view_tilt_sign(view, {"gold": 0.0}) == -1
     legacy = {"P": {"gold": 1.0}, "Q": 0.02}
     assert outcomes._view_tilt_sign(legacy, {"gold": 0.0}) == 1
+
+
+def test_weekend_decision_is_bought_at_the_next_close(config):
+    """周日公布的数据已经用进决策，收益只能从周一收盘起算，不能倒回上周五。"""
+    prices, dates = _prices(), trading_dates()
+    for asof, start in (("2023-09-08", "2023-09-08"), ("2023-09-10", "2023-09-11")):
+        entry = outcomes.make_pending(run_decision("weekend", asof, config))
+        resolved = outcomes._resolve_entry(entry, prices, dates)
+        assert resolved["resolved_span"]["start"] == start
+        held = dates.get_loc(resolved["resolved_span"]["end"]) - dates.get_loc(start)
+        assert held == outcomes.HORIZON_DAYS
+
+
+def test_revised_prices_reopen_resolved_entries(tmp_path, monkeypatch, config, rewrite_demo_data):
+    """持有期里的价格后来修订了，命中率和 α 要跟着变，不能一直停在旧价格上。"""
+    record = run_decision("stagflation_2022", "2022-10-14", config)
+
+    def resolved(name: str) -> dict:
+        monkeypatch.setattr(outcomes, "OUTCOMES_PATH", tmp_path / f"{name}.json")
+        outcomes.store_pending(record)
+        outcomes.resolve_pending()
+        return outcomes._load()["entries"][record.decision_id]
+
+    before = resolved("ledger")
+    assert outcomes.resolve_pending() == 0, "行情没变就不重算"
+    end = before["resolved_span"]["end"]
+
+    def revise(frame: pd.DataFrame) -> pd.DataFrame:
+        frame.loc[end] = frame.loc[end] * np.linspace(0.97, 1.03, frame.shape[1])
+        return frame
+
+    rewrite_demo_data("market_prices.csv", revise)
+    after = resolved("ledger")
+    assert after == resolved("fresh"), "旧账本重算后应与从头解算一致"
+    assert after["realized_return"] != before["realized_return"]
+    assert after["target_weights"] == before["target_weights"], "决策本身不变"
+
+    # 数据退回到还没到期的时候，或到期日缺价：回到待解算，不留过时的结果
+    rewrite_demo_data("market_prices.csv", lambda df: df.assign(gold=df["gold"].where(df.index != end)))
+    assert resolved("ledger")["status"] == "pending"
+    assert outcomes.summarize()["resolved_count"] == 0
 
 
 def test_panel_end_decision_stays_pending(isolated_outcomes, config):
