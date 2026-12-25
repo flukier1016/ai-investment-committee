@@ -237,7 +237,7 @@ RUN_DOCKER_SMOKE=1 \
 - **只用合成数据**：`data/demo/` 是固定种子生成的合成行情、宏观、风险溢价与情景，CI 会逐字节验证可复现；仓库里没有任何授权数据。
 - **仓库里没有密钥**：实验性大模型基建默认关闭，不读取 API Key、不发模型请求；需要时只从环境变量读取，Key 不进仓库。
 - **开发 API 没有认证**：只应在本机或受控环境运行；本地决策与账本写在被 Git 忽略的 `data/runs/`。
-  公网演示部署另有两道防护：计算类 POST（决策运行、回测）限流，同一来源 10 分钟最多 60 次、全站每小时最多 600 次，超限返回 429；决策记录最多保留 1000 份，超出后淘汰最早的记录（均可用环境变量 `AIC_POST_LIMIT_PER_CLIENT`、`AIC_POST_LIMIT_PER_HOUR`、`AIC_MAX_DECISION_RECORDS` 调整）。
+  公网演示部署另有三道防护：计算类 POST（决策运行、回测）限流，同一来源 10 分钟最多 60 次、全站每小时最多 600 次，超限返回 429；请求体最大 64 KB，回测和日更同一时刻只重算一份，排队满了返回 503；决策记录最多保留 1000 份、结果账本 2000 条、回测和日更缓存各 100 份，超出后淘汰最早或最久没用的（数量上限可用环境变量 `AIC_POST_LIMIT_PER_CLIENT`、`AIC_POST_LIMIT_PER_HOUR`、`AIC_MAX_DECISION_RECORDS`、`AIC_MAX_OUTCOME_ENTRIES`、`AIC_MAX_DERIVED_RESULTS` 调整）。
 - **模型永远不能输出权重**：即使将来接入大模型，结构化输出也只允许预定义象限、置信度、引用与叙事，失败统一降级为 `abstain`。
 
 
@@ -325,8 +325,8 @@ curl -X POST http://127.0.0.1:8000/api/decisions/run \
 | `GET /api/outcomes` | 决策结果账本；`backfill=true` 可回填历史 |
 | `GET /api/scenarios/compare` | 两个 point-in-time 情景对比 |
 
-公开请求不能启用实验性模型客户端，也不能借用服务器密钥。API 当前无认证、限流
-或租户隔离，只适合本地 Demo。
+公开请求不能启用实验性模型客户端，也不能借用服务器密钥。API 没有认证和租户隔离，
+只适合本地或公开演示；限流和存储上限见“安全与数据”。
 
 </details>
 

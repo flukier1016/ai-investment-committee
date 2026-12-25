@@ -18,6 +18,17 @@
 
 ## 未发布
 
+- **公开演示的资源上限**：请求体最大 64 KB；回测和日更同一时刻只重算一份，相同请求
+  共用结果，排队满了返回 503（周频回测要占 7 到 8 秒 CPU，原先可以并发触发）。被限流
+  拒绝的来源不再留下记录，伪造来源地址刷不爆内存。回测、日更缓存各最多 100 份，
+  结果账本最多 2000 条，回测回填的历史不淘汰；账本文件损坏时另存留证，不再静默
+  清空。决策索引不再每次重读全部文件，利差台结果进缓存。
+  验收：`tests/backend/test_public_guard.py::test_forged_clients_leave_no_state_once_refused`、
+  `tests/backend/test_public_guard.py::test_oversized_bodies_are_refused`、
+  `tests/backend/test_public_guard.py::test_identical_requests_share_one_computation`、
+  `tests/backend/test_public_guard.py::test_full_compute_queue_answers_503_instead_of_piling_up`、
+  `tests/backend/test_public_guard.py::test_damaged_ledger_is_set_aside_not_overwritten`。
+
 - **接口输入校验**：as-of 只收 `YYYY-MM-DD`，“now”“20260709”、带时区或不存在的日期返回
   422（原先有的 500，有的被解析成别的时点）；参数里的 NaN 和无穷、超出上限的本金、
   成本、协方差窗口和风险厌恶系数返回 422，响应不再回显原始输入。敞口上限里写错的

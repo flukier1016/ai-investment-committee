@@ -9,17 +9,28 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 from ..schemas.decision import DecisionRecord
 
 ROOT = Path(__file__).resolve().parents[3]
 RUNS = ROOT / "data" / "runs"
-# 存储上限：公网演示时防止有人换着参数反复运行把磁盘写满；超出后淘汰最早写入的记录
+# 存储上限：公网演示时防止有人换着参数反复运行把磁盘写满；超出后淘汰最早写入的文件
 MAX_RECORDS = int(os.getenv("AIC_MAX_DECISION_RECORDS", "1000"))
+MAX_DERIVED = int(os.getenv("AIC_MAX_DERIVED_RESULTS", "100"))  # 回测和日更缓存，每份最大约 400 KB
 # 编号直接拼进文件名：只放行自己生成的格式，长度留足又不超过文件系统上限
 DECISION_ID = re.compile(r"dec_[A-Za-z0-9_-]{1,120}")
+
+_derived_lock = threading.Lock()
+_derived_queue = threading.BoundedSemaphore(8)  # 正在算和排队等的请求合计；再多就请对方稍后重试
+_index_rows: dict[Path, tuple[int, dict]] = {}
+
+
+class Busy(RuntimeError):
+    """派生结果的重算队列已满。"""
 
 
 def _path(decision_id: str) -> Path:
@@ -34,7 +45,7 @@ def save(record: DecisionRecord) -> DecisionRecord:
             return DecisionRecord.model_validate_json(path.read_text(encoding="utf-8"))
         except Exception:
             pass  # 并发半写残留：用本次（确定性相同的）记录原子覆盖
-    _evict_oldest()
+    _evict_oldest("dec_*.json", MAX_RECORDS)
     # 原子写（唯一临时名 + os.replace）：并发请求写同一决策时，
     # 读者永远只能看到完整文件，不会读到半写状态（CI 并发曾暴露此竞态）
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
@@ -43,13 +54,20 @@ def save(record: DecisionRecord) -> DecisionRecord:
     return record
 
 
-def _evict_oldest() -> None:
-    """写入新记录前，若已达到存储上限，按写入时间淘汰最早的记录，给新记录腾出位置。"""
-    files = list(RUNS.glob("dec_*.json"))
-    excess = len(files) - MAX_RECORDS + 1
+def _mtime(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except FileNotFoundError:  # 并发淘汰：排在最前，再删一次也无妨
+        return 0
+
+
+def _evict_oldest(pattern: str, limit: int) -> None:
+    """写入新文件前，若已达到上限，按写入时间淘汰最早的，给新文件腾出位置。"""
+    files = list(RUNS.glob(pattern))
+    excess = len(files) - limit + 1
     if excess <= 0:
         return
-    for p in sorted(files, key=lambda f: f.stat().st_mtime)[:excess]:
+    for p in sorted(files, key=_mtime)[:excess]:
         p.unlink(missing_ok=True)
 
 
@@ -62,32 +80,74 @@ def get(decision_id: str) -> DecisionRecord | None:
     return DecisionRecord.model_validate_json(path.read_text(encoding="utf-8"))
 
 
+def count() -> int:
+    return sum(1 for _ in RUNS.glob("dec_*.json"))
+
+
+def _index_row(path: Path) -> dict | None:
+    """索引只需要每份记录的几个字段；记录不可变，按修改时间记住上次读到的结果。"""
+    stamp = _mtime(path)
+    known = _index_rows.get(path)
+    if known and known[0] == stamp:
+        return known[1]
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        row = {
+            "decision_id": d["decision_id"], "asof": d["asof"],
+            "scenario_id": d["scenario_id"], "created_at": d["created_at"],
+            "conclusion": d["conclusion"],
+            "class_weights": d["class_weights"],
+            "guardrails_triggered": sum(1 for a in d["guardrail_actions"] if a["triggered"]),
+        }
+    except (FileNotFoundError, json.JSONDecodeError, KeyError, TypeError):
+        return None
+    _index_rows[path] = (stamp, row)
+    return row
+
+
 def list_index() -> list[dict]:
     RUNS.mkdir(parents=True, exist_ok=True)
-    out = []
-    for p in sorted(RUNS.glob("dec_*.json")):
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-            out.append({
-                "decision_id": d["decision_id"], "asof": d["asof"],
-                "scenario_id": d["scenario_id"], "created_at": d["created_at"],
-                "conclusion": d["conclusion"],
-                "class_weights": d["class_weights"],
-                "guardrails_triggered": sum(1 for a in d["guardrail_actions"] if a["triggered"]),
-            })
-        except (json.JSONDecodeError, KeyError):
-            continue
-    return sorted(out, key=lambda x: x["created_at"], reverse=True)
+    paths = sorted(RUNS.glob("dec_*.json"))
+    for gone in set(_index_rows) - set(paths):
+        _index_rows.pop(gone, None)
+    rows = [row for path in paths if (row := _index_row(path)) is not None]
+    return sorted(rows, key=lambda x: x["created_at"], reverse=True)
 
 
-def cache_json(name: str, payload: dict | None = None) -> dict | None:
-    """通用派生结果缓存（回测/日更），键含输入指纹，内容可由代码重算。"""
+def derived(name: str, compute: Callable[[], dict]) -> dict:
+    """派生结果（回测、日更）：有缓存直接返回，否则算一次并落盘。
+
+    全量回测要占几秒 CPU，并发重算只会互相拖慢：同一时刻只算一个，
+    排队的请求拿到锁后先看结果是否已经由别人算好；队伍太长直接拒绝，
+    否则等待的请求会占满线程池，连健康检查都进不来。
+    """
+    cached = _read_json(name)
+    if cached is not None:
+        return cached
+    if not _derived_queue.acquire(blocking=False):
+        raise Busy("计算排队已满，请稍后再试")
+    try:
+        with _derived_lock:
+            cached = _read_json(name)
+            return cached if cached is not None else _write_json(name, compute())
+    finally:
+        _derived_queue.release()
+
+
+def _read_json(name: str) -> dict | None:
+    path = RUNS / f"{name}.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        os.utime(path)  # 记下最近一次使用：淘汰时先清没人再看的
+    except (FileNotFoundError, json.JSONDecodeError):  # 没有或损坏都重算
+        return None
+    return payload
+
+
+def _write_json(name: str, payload: dict) -> dict:
     RUNS.mkdir(parents=True, exist_ok=True)
     path = RUNS / f"{name}.json"
-    if payload is None:
-        if path.exists():
-            return json.loads(path.read_text(encoding="utf-8"))
-        return None
+    _evict_oldest(f"{name.split('_')[0]}_*.json", MAX_DERIVED)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)

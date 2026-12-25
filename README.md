@@ -73,6 +73,7 @@ The Compose named volume holds local decision records and is retained by `docker
 
 - `data/demo/` contains reproducible synthetic market, macro and scenario inputs. `data/runs/` is ignored local runtime state.
 - The development API has no authentication. Use it locally or in a controlled environment, and review deployment controls before exposing it.
+- Built-in limits for a public demo: 60 compute requests per client every 10 minutes and 600 per hour site-wide (HTTP 429), 64 KB request bodies (413), one backtest or daily recomputation at a time (503 when the queue is full), and caps on stored decisions (1,000), outcome entries (2,000) and cached results (100 of each kind). Adjust the counts with `AIC_POST_LIMIT_PER_CLIENT`, `AIC_POST_LIMIT_PER_HOUR`, `AIC_MAX_DECISION_RECORDS`, `AIC_MAX_OUTCOME_ENTRIES` and `AIC_MAX_DERIVED_RESULTS`.
 - Optional tactical input failures result in explicit abstention; core data failures stop the calculation. Backtests use point-in-time rules but remain demonstrations on synthetic data.
 - The default workflow does not call an LLM or require API credentials. Setting a model API key alone does not enable the experimental client.
 - Turnover in the risk explanation is a theoretical proxy relative to the strategic prior, not executed trading volume.

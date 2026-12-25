@@ -19,6 +19,7 @@ from ..domain.daily import run_daily
 from ..domain.market_data import _prices, load_slice, trading_dates
 from ..domain.pipeline import run_decision_cached
 from ..domain.spread_desk import desk_report
+from ..domain.versioning import result_cache_key
 from ..schemas.config import AllocationConfig
 from ..schemas.decision import DecisionRecord
 from ..services import outcomes, store
@@ -182,7 +183,7 @@ def overview(scenario_id: str = "recovery_2026") -> dict:
         },
         "engine_runtime_ms": record.engine_runtime_ms,
         "views_count": len(record.bl_inputs["views"]),
-        "history_count": len(store.list_index()),
+        "history_count": store.count(),
     }
 
 
@@ -248,7 +249,7 @@ def cockpit(scenario_id: str = "recovery_2026") -> dict:
         "events": events,
         "events_note": "事件带来自旧静态页迁移 fixture，仅演示",
         "system_health": {"engine": "ok", "store": "ok",
-                          "decisions_stored": len(store.list_index())},
+                          "decisions_stored": store.count()},
     }
 
 
@@ -272,7 +273,8 @@ def weekly(scenario_id: str = "recovery_2026") -> dict:
 @router.get("/spread-desk")
 def spread(scenario_id: str = "recovery_2026") -> dict:
     scenario = _scenario(scenario_id)
-    report = desk_report(scenario["asof"])
+    report = store.derived(result_cache_key("spread", {"asof": scenario["asof"]}),
+                           lambda: desk_report(scenario["asof"]))
     config = AllocationConfig()
     record = run_decision_cached(scenario_id, scenario["asof"], config)
     report["core_guardrails"] = [a.model_dump() for a in record.guardrail_actions]

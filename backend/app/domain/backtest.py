@@ -100,12 +100,12 @@ def _metrics(nav: pd.Series, cash_nav: pd.Series) -> dict:
 
 
 def run_backtest(config: AllocationConfig) -> dict:
-    from ..services.store import cache_json
-    key = result_cache_key("backtest", config.fingerprint_payload())
-    cached = cache_json(key)
-    if cached is not None:
-        return cached
+    from ..services.store import derived
+    return derived(result_cache_key("backtest", config.fingerprint_payload()),
+                   lambda: _compute(config))
 
+
+def _compute(config: AllocationConfig) -> dict:
     prices = _prices()
     rebal_dates = _rebalance_dates(config.rebalance)
     cost_rate = config.cost_bps_per_side / 10_000
@@ -184,7 +184,7 @@ def run_backtest(config: AllocationConfig) -> dict:
 
     drawdown = (navs["committee"] / navs["committee"].cummax() - 1)
     weight_stability = float(np.mean(turnovers[1:])) if len(turnovers) > 1 else 0.0
-    result = {
+    return {
         "span": {"start": span[0].date().isoformat(), "end": span[1].date().isoformat()},
         "rebalance_freq": config.rebalance,
         "dates": [d.date().isoformat() for d in navs["committee"].index],
@@ -202,4 +202,3 @@ def run_backtest(config: AllocationConfig) -> dict:
         "rebalance_log": rebalance_log,
         "note": "Demo 合成数据回测，委员会组合与基准同窗同成本口径",
     }
-    return cache_json(key, result)

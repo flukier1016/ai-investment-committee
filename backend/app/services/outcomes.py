@@ -5,7 +5,7 @@
 2. 任意后续运行调用 resolve_pending()：对「as-of + 持有期」已有价格数据的
    条目，用 point-in-time 价格解算——组合实现收益、vs 等权/60·40 基准 α、
    逐观点方向命中、桶立场方向命中、宏观象限命中；
-3. JSON 原子写（tmp + os.replace），永不删除 pending；
+3. JSON 原子写（tmp + os.replace），不因未到期而删除 pending；超出 MAX_ENTRIES 才淘汰最早的；
 4. backfill_from_backtest() 用 walk-forward 回测的逐期决策一次性回填全历史，
    立即得到有统计意义的命中率。
 
@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import uuid
@@ -45,6 +46,8 @@ OUTCOMES_PATH = ROOT / "data" / "runs" / "outcomes.json"
 _OUTCOMES_THREAD_LOCK = threading.RLock()
 
 HORIZON_DAYS = 21  # 结果解算持有期（约一个月）
+# 账本每次决策都要整份读写；公网演示时防止无限增长
+MAX_ENTRIES = int(os.getenv("AIC_MAX_OUTCOME_ENTRIES", "2000"))
 
 # 象限 → 受益资产桶（与 signals.REGIME_TILTS 的正向腿一致）
 REGIME_FAVORED = {
@@ -80,12 +83,27 @@ def _atomic_write(path: Path, payload: dict) -> None:
 
 
 def _load() -> dict:
-    if not OUTCOMES_PATH.exists():
-        return {"entries": {}}
+    """读账本（调用方持锁）。文件损坏时改名留证再从空账本开始，绝不静默覆盖。"""
     try:
-        return json.loads(OUTCOMES_PATH.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+        data = json.loads(OUTCOMES_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("entries"), dict):
+            return data
+    except FileNotFoundError:
         return {"entries": {}}
+    except ValueError:  # 不是合法 JSON 或 UTF-8
+        pass
+    kept = OUTCOMES_PATH.with_name(f"{OUTCOMES_PATH.name}.corrupt")
+    os.replace(OUTCOMES_PATH, kept)
+    logging.getLogger(__name__).warning("结果账本损坏，已另存为 %s 并重新开始", kept.name)
+    return {"entries": {}}
+
+
+def _trim(entries: dict[str, dict]) -> None:
+    """超出上限时淘汰最早写入的交互决策；回测回填的逐期决策是命中率的主体，始终保留。"""
+    excess = len(entries) - MAX_ENTRIES
+    if excess > 0:
+        for key in [k for k, e in entries.items() if e.get("mode") != "backtest"][:excess]:
+            del entries[key]
 
 
 def _bench_weights() -> dict[str, dict[str, float]]:
@@ -173,6 +191,7 @@ def store_pending(record: DecisionRecord) -> None:
                 _atomic_write(OUTCOMES_PATH, data)
             return
         data["entries"][record.decision_id] = snapshot
+        _trim(data["entries"])
         _atomic_write(OUTCOMES_PATH, data)
 
 
@@ -322,8 +341,8 @@ def backfill_from_backtest(config) -> int:
 
 def summarize() -> dict:
     """聚合统计：整体与分方法命中率、平均 α、象限命中率。"""
-    data = _load()
-    entries = list(data["entries"].values())
+    with _outcomes_lock():
+        entries = list(_load()["entries"].values())
     resolved = [e for e in entries if e.get("status") == "resolved"]
     pending = [e for e in entries if e.get("status") == "pending"]
 

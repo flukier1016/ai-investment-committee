@@ -28,12 +28,12 @@ def _drift_weights(prices: pd.DataFrame, weights: dict[str, float],
 
 
 def run_daily(scenario_asof: str, config: AllocationConfig) -> dict:
-    from ..services.store import cache_json
+    from ..services.store import derived
     key = result_cache_key("daily", {"asof": scenario_asof, **config.fingerprint_payload()})
-    cached = cache_json(key)
-    if cached is not None:
-        return cached
+    return derived(key, lambda: _compute(scenario_asof, config))
 
+
+def _compute(scenario_asof: str, config: AllocationConfig) -> dict:
     prices = _prices()
     dates = trading_dates()
     dates = dates[dates <= pd.Timestamp(scenario_asof)][-SIM_DAYS:]
@@ -77,7 +77,7 @@ def run_daily(scenario_asof: str, config: AllocationConfig) -> dict:
 
     held_b = universe.aggregate_to_buckets(held or {})
     ideal_b = universe.aggregate_to_buckets(latest_ideal)
-    result = {
+    return {
         "asof": dates[-1].date().isoformat(),
         "no_trade_band": band,
         "rebalance_freq": config.rebalance,
@@ -93,4 +93,3 @@ def run_daily(scenario_asof: str, config: AllocationConfig) -> dict:
         "history": history,
         "note": f"最近 {len(history)} 个交易日 Demo 模拟：每日重算理想权重，桶级偏离超过免交易带 {band:.1%} 才调仓",
     }
-    return cache_json(key, result)
