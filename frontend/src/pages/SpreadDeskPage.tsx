@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react'
 import { api } from '../api'
 import Chart from '../components/Chart'
 import { ScenarioPicker } from '../components/Layout'
+import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
 import { useScenario } from '../scenario'
 import { CLASS_META, CLASS_ORDER, chartTheme, fmtAsof, fmtPct, fmtSignedPct } from '../meta'
@@ -148,6 +149,7 @@ export default function SpreadDeskPage() {
         <ScenarioPicker />
       </div>
 
+      <EngineTextNote />
       <div className="demo-banner">
         {t('Demo 演示数据 · 非投资建议')}{data ? `${tf(' · 截至 ', ' · as of ')}${fmtAsof(data.asof)}` : ''}
       </div>
@@ -161,7 +163,7 @@ export default function SpreadDeskPage() {
           {/* 台报规则卡 */}
           <div className="app-card">
             <h3>{t('台报规则')}</h3>
-            <div style={{ fontSize: 13, fontWeight: 650 }}>{data.thresholds.rule}</div>
+            <div style={{ fontSize: 13, fontWeight: 650 }}>{t(data.thresholds.rule)}</div>
             <div className="mono" style={{ marginTop: 6, color: 'var(--muted)' }}>
               {tf(
                 `z 窗口 ${data.thresholds.z_window_days} 天 · 开仓阈值 |z|≥${data.thresholds.open} · 平仓阈值 |z|≤${data.thresholds.close}`,
@@ -208,7 +210,7 @@ export default function SpreadDeskPage() {
                           <td>
                             <span style={{ color: 'var(--muted)', marginRight: 5 }}>{expanded ? '▾' : '▸'}</span>
                             <b>{t(s.name)}</b>
-                            <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>{s.note}</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>{t(s.note)}</div>
                           </td>
                           <td>
                             <span className={`mono ${zWarn ? 'status-warn' : ''}`} style={zWarn ? { fontWeight: 700 } : undefined}>
@@ -356,7 +358,7 @@ export default function SpreadDeskPage() {
                   {fmtPct(data.overlay_ledger.gross_exposure, 0)}{tf(' / 上限 ', ' / cap ')}{fmtPct(data.overlay_ledger.gross_cap, 0)}
                 </span>
               </div>
-              <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--muted)' }}>{tf('记账口径：', 'Accounting basis: ')}{data.overlay_ledger.accounting}</p>
+              <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--muted)' }}>{tf('记账口径：', 'Accounting basis: ')}{t(data.overlay_ledger.accounting)}</p>
             </div>
           </div>
 
@@ -382,7 +384,7 @@ export default function SpreadDeskPage() {
                         {g.triggered ? t('⚠ 触发') : t('✓ 通过')}
                       </span>
                     </div>
-                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>{g.detail}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }} lang="zh-CN">{g.detail}</div>
                   </div>
                 ))}
               </div>
@@ -420,7 +422,7 @@ export default function SpreadDeskPage() {
                 />
                 <LimitRow label={t('净敞口（多空相抵后）')} value={fmtSignedPct(data.overlay_ledger.net_exposure, 1)} />
                 <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
-                  {tf('账本隔离：', 'Ledger isolation: ')}{data.constraints.isolation}
+                  {tf('账本隔离：', 'Ledger isolation: ')}{t(data.constraints.isolation)}
                 </p>
               </div>
             </div>
@@ -447,7 +449,7 @@ export default function SpreadDeskPage() {
                   </tbody>
                 </table>
               </div>}
-              <div className="kpi-label" style={{ marginTop: 8 }}>{data.legacy_note}</div>
+              <div className="kpi-label" style={{ marginTop: 8 }}>{t(data.legacy_note)}</div>
             </div>
           </section>
         </div>

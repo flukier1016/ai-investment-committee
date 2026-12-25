@@ -3,6 +3,7 @@ import { api } from '../api'
 import { useScenario } from '../scenario'
 import { ScenarioPicker } from '../components/Layout'
 import DecisionLink from '../components/DecisionLink'
+import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
 import { BUCKET_META, BUCKET_ORDER, CLASS_META, CLASS_ORDER, fmtAsof, fmtDecisionId, fmtPct, fmtPp } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
@@ -60,6 +61,7 @@ export default function OverviewPage() {
             <ConclusionCard data={data} />
             <QuickLinksCard />
           </div>
+          <EngineTextNote />
           <div className="demo-banner">{t('Demo 演示数据 · 非投资建议 · 情景为研究性回放，不构成任何操作依据')}</div>
         </div>
       )}
@@ -206,7 +208,7 @@ function ConclusionCard({ data }: { data: OverviewData }) {
   return (
     <div className="app-card">
       <h3>{t('最终结论')}</h3>
-      <p style={{ margin: '0 0 10px', fontSize: 13.5, lineHeight: 1.7 }}>{data.conclusion}</p>
+      <p style={{ margin: '0 0 10px', fontSize: 13.5, lineHeight: 1.7 }} lang="zh-CN">{data.conclusion}</p>
       <div style={{ fontSize: 11.5, color: 'var(--muted)', margin: '0 0 6px' }}>{t('风控触发情况')}</div>
       {triggered.length === 0 ? (
         <div className="status-ok" style={{ fontSize: 12.5 }}>✓ {t('风控全部通过')}</div>
@@ -215,7 +217,7 @@ function ConclusionCard({ data }: { data: OverviewData }) {
           {triggered.map((g) => (
             <li key={g.rule}>
               <span className="status-warn">⚠ {t(g.label)}</span>
-              <span style={{ color: 'var(--muted)' }}> — {g.detail}</span>
+              <span style={{ color: 'var(--muted)' }} lang="zh-CN"> · {g.detail}</span>
             </li>
           ))}
         </ul>

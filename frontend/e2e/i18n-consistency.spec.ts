@@ -4,7 +4,8 @@
  *    Bayesian"（丢 Model）；可见方法名只能是五个英文全称。
  * 2) 组合驾驶舱「未来事件带」事件名必须走 t()，EN 下不残留中文短标签。
  * 3) 基点单位随语言取值（基点 / bp），不写死。
- * 4) 源码里每个 t('…') 都有英文词条，漏了就会在英文界面里露出中文。
+ * 4) 源码里每个 t('…') 和接口里每段固定文字都有英文词条。
+ * 5) 九个页面在英文界面里不露中文；引擎写进决策记录的原文除外，它们标了 lang="zh-CN"。
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -12,13 +13,17 @@ import { expect, test, type Page } from '@playwright/test'
 
 const src = (rel: string) =>
   readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), 'utf8')
+const sample = (name: string) =>
+  JSON.parse(readFileSync(fileURLToPath(new URL(`../../docs/api_samples/${name}.json`, import.meta.url)), 'utf8'))
+const DICTIONARIES = ['core', 'a', 'b', 'data'].map((name) => `i18n/dict-${name}.ts`)
+const inDictionary = (text: string) => DICTIONARIES.some((file) => src(file).includes(`'${text}':`))
 
 async function startInEnglish(page: Page) {
   await page.addInitScript(() => localStorage.setItem('ai_committee_lang_v1', 'en'))
 }
 
 test('EN 词典里 Black-Litterman 始终带 Model 全称', () => {
-  for (const f of ['i18n/dict-core.ts', 'i18n/dict-a.ts', 'i18n/dict-b.ts']) {
+  for (const f of DICTIONARIES) {
     const dropped = src(f).match(/Black-Litterman(?! Model)/g)
     expect(dropped, `${f} 存在丢失 Model 的 Black-Litterman 串：${dropped}`).toBeNull()
   }
@@ -61,11 +66,78 @@ test('源码里每个 t() 文案都有英文词条', () => {
   for (const folder of ['components', 'pages']) {
     files.push(...readdirSync(fileURLToPath(new URL(`../src/${folder}`, import.meta.url))).map((f) => `${folder}/${f}`))
   }
-  const dictionary = ['core', 'a', 'b'].map((name) => src(`i18n/dict-${name}.ts`)).join('\n')
   const missing = files.flatMap((file) =>
     [...src(file).matchAll(/\bt\(\s*'((?:[^'\\]|\\.)*[\u4e00-\u9fff](?:[^'\\]|\\.)*)'\s*\)/g)]
       .map(([, text]) => text)
-      .filter((text) => !dictionary.includes(`'${text}':`))
+      .filter((text) => !inDictionary(text))
       .map((text) => `${file}: ${text}`))
   expect(missing).toEqual([])
+})
+
+test('接口里的固定文字都有英文词条', () => {
+  const [meta, config, spread] = [sample('meta'), sample('config_defaults'), sample('spread_desk')]
+  const texts: string[] = [
+    ...meta.universe.assets.flatMap((a: any) => [a.name, a.short_name]),
+    ...meta.scenarios.scenarios.flatMap((s: any) => [s.label, s.description]),
+    ...config.personality.questionnaire.flatMap((q: any) => [q.q, ...q.options]),
+    ...config.personality.all_types.map((v: any) => v.type_name),
+    ...spread.strategies.flatMap((s: any) => [s.name, s.note, s.state]),
+    ...spread.events.map((e: any) => e.name),
+    ...spread.core_guardrails.map((g: any) => g.label),
+    spread.thresholds.rule, spread.overlay_ledger.accounting, spread.constraints.isolation, spread.legacy_note,
+    sample('backtest').note, sample('backtest').walk_forward.oos_note, sample('outcomes').note, sample('weekly').data_note,
+  ]
+  expect(texts.length).toBeGreaterThan(150)
+  expect(texts.filter((text) => /[\u4e00-\u9fff]/.test(text) && !inDictionary(text))).toEqual([])
+})
+
+/** 当前页面里露出的中文：正文和 title、aria-label、placeholder；引擎原文和语言开关除外。 */
+function leftoverChinese() {
+  const chinese = /[\u4e00-\u9fff]/
+  const found = new Set<string>()
+  const allowed = (el: Element) => el.closest('[lang="zh-CN"]:not(html), .pref-btn, script, style') !== null
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const text = walker.currentNode.textContent ?? ''
+    if (chinese.test(text) && !allowed(walker.currentNode.parentElement!)) found.add(text.trim())
+  }
+  for (const el of document.querySelectorAll('[title], [aria-label], [placeholder]')) {
+    for (const name of ['title', 'aria-label', 'placeholder']) {
+      const text = el.getAttribute(name) ?? ''
+      if (chinese.test(text) && !allowed(el)) found.add(`${name}: ${text}`)
+    }
+  }
+  return [...found]
+}
+
+async function visitInEnglish(page: Page, scenario: string) {
+  const check = async (where: string) =>
+    expect.soft(await page.evaluate(leftoverChinese), `${scenario} ${where}`).toEqual([])
+  await startInEnglish(page)
+  await page.addInitScript((id) => localStorage.setItem('ai_committee_scenario_v1', id), scenario)
+  for (const path of ['overview', 'config', 'cockpit', 'scenarios', 'backtest', 'daily', 'weekly', 'spread-desk', 'trace']) {
+    await page.goto(`/${path}`)
+    await expect(page.locator('.app-main h1, .app-main h2').first()).toBeVisible({ timeout: 45_000 })
+    await expect(page.locator('.loading-block')).toHaveCount(0, { timeout: 45_000 })
+    await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true }))
+    await check(path)
+    expect.soft(await page.locator('body').innerText(), path).not.toMatch(/Black-Litterman(?! Model)/)
+  }
+  await page.locator('.signal-card').first().click()
+  await check('信号抽屉')
+  await page.keyboard.press('Escape')
+  await page.locator('.view-card').first().click()
+  await check('观点抽屉')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Open Workbench' }).click()
+  await check('技术工作台')
+  await page.locator('.matrix-trace-link').first().click()
+  await expect(page.locator('.trace-view-card.focused')).toBeVisible()
+  await check('计算过程与溯源')
+}
+
+test('九个页面的英文界面不露中文', async ({ context }) => {
+  test.setTimeout(240_000)
+  await Promise.all(['recovery_2026', 'stagflation_2022', 'overheat_2025'].map(async (scenario) =>
+    visitInEnglish(await context.newPage(), scenario)))
 })

@@ -206,7 +206,7 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetO
                   const meta = BUCKET_META[row.bucket]
                   return (
                     <tr key={row.id}>
-                      <td title={row.name}>{row.short_name}</td>
+                      <td title={t(row.name)}>{t(row.short_name)}</td>
                       <td>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
                           <span style={{ width: 8, height: 8, borderRadius: '50%', background: meta?.color ?? 'var(--muted)', flex: '0 0 auto' }} />
@@ -311,7 +311,8 @@ export default function DailyPage() {
           : <DailyBody data={data} assets={assets} />}
 
       <div className="demo-banner">
-        {data?.note ? `${data.note} · ` : ''}{t('Demo 演示数据 · 非投资建议')}
+        {data && `${tf(data.note, `Demo simulation over the last ${data.history.length} trading days: ideal weights are recomputed daily and traded only when a bucket drifts more than the ${fmtPct(data.no_trade_band)} no-trade band`)} · `}
+        {t('Demo 演示数据 · 非投资建议')}
       </div>
     </div>
   )

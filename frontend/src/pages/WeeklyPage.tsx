@@ -1,6 +1,7 @@
 import { api } from '../api'
 import { ScenarioPicker } from '../components/Layout'
 import DecisionLink from '../components/DecisionLink'
+import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
 import { useScenario } from '../scenario'
 import {
@@ -128,8 +129,9 @@ export default function WeeklyPage() {
         </div>
       </div>
 
+      <EngineTextNote />
       <div className="demo-banner">
-        {t('Demo 演示数据 · 非投资建议')}{data ? ` · ${data.data_note}` : ''}
+        {t('Demo 演示数据 · 非投资建议')}{data ? ` · ${t(data.data_note)}` : ''}
       </div>
 
       {error ? (
@@ -191,7 +193,7 @@ export default function WeeklyPage() {
                       <b style={{ color, fontSize: 13 }}>{s.method_name}</b>
                       <span className="kpi-label">{t(LAYER_ZH[s.layer] ?? s.layer)} · {s.layer === 'strategic' ? t('先验') : `${t('置信度')} ${fmtPct(s.confidence, 0)}`}</span>
                     </div>
-                    <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>{s.rationale}</p>
+                    <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }} lang="zh-CN">{s.rationale}</p>
                     {s.abstain.length > 0 && (
                       <div className="chip abstain" style={{ display: 'inline-block', marginTop: 7 }}>
                         {t('弃权')}{tf('：', ': ')}{s.abstain.map((b) => t(BUCKET_META[b]?.label ?? b)).join(tf('、', ', '))}
@@ -299,7 +301,7 @@ export default function WeeklyPage() {
                         {e.triggered ? t('⚠ 触发') : t('✓ 通过')}
                       </span>
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>{e.detail}</div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }} lang="zh-CN">{e.detail}</div>
                   </div>
                 ))
               )}
@@ -308,7 +310,7 @@ export default function WeeklyPage() {
             {/* h. 结论 */}
             <div className="app-card">
               <h3>{t('结论与调仓建议')}</h3>
-              <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7 }}>{data.conclusion}</p>
+              <p style={{ margin: 0, fontSize: 13, lineHeight: 1.7 }} lang="zh-CN">{data.conclusion}</p>
               <div className="mono" style={{ marginTop: 12, color: 'var(--muted)', lineHeight: 1.7 }}>
                 {tf('校验闭合：权重和 资产', 'Closure checks: weight sums — assets')} {data.checks.weight_sum_assets.toFixed(4)} {tf('/ 桶', '/ buckets')} {data.checks.weight_sum_buckets.toFixed(4)} {tf('/ 大类', '/ classes')} {data.checks.weight_sum_classes.toFixed(4)}
                 {' · '}{tf('归因闭合', 'attribution closure')} {check(data.checks.attribution_closure)}

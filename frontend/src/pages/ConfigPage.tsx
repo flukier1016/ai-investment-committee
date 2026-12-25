@@ -5,6 +5,7 @@ import { api } from '../api'
 import { CHOICES, LIMITS, saveConfig, savedConfig } from '../config'
 import { useScenario } from '../scenario'
 import { ScenarioPicker } from '../components/Layout'
+import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
 import { CLASS_META, CLASS_ORDER, fmtAsof, fmtDecisionId, fmtPct, fmtPp } from '../meta'
 import { t, tf, usePrefs } from '../prefs'
@@ -527,7 +528,7 @@ function ResultCard({ result }: { result: DecisionTraceBundle }) {
         })}
       </div>
 
-      <p style={{ margin: '0 0 10px', fontSize: 13, lineHeight: 1.7 }}>{result.conclusion}</p>
+      <p style={{ margin: '0 0 10px', fontSize: 13, lineHeight: 1.7 }} lang="zh-CN">{result.conclusion}</p>
 
       <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 4 }}>{t('风控触发情况')}</div>
       {triggered.length === 0 ? (
@@ -537,12 +538,13 @@ function ResultCard({ result }: { result: DecisionTraceBundle }) {
           {triggered.map((g) => (
             <li key={g.rule}>
               <span className="status-warn">⚠ {t(g.label)}</span>
-              <span style={{ color: 'var(--muted)' }}> — {g.detail}</span>
+              <span style={{ color: 'var(--muted)' }} lang="zh-CN"> · {g.detail}</span>
             </li>
           ))}
         </ul>
       )}
 
+      <EngineTextNote />
       <Link to={`/trace?decision=${result.decision_id}`} style={{ fontSize: 13, fontWeight: 600, color: 'var(--bl)' }}>
         {t('前往决策溯源，查看这次计算的完整三层链路 →')}
       </Link>

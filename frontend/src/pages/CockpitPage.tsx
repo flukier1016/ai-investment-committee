@@ -289,7 +289,7 @@ function CockpitBody({ data }: { data: Record<string, any> }) {
             <tbody>
               {snapshotRows.map((row) => (
                 <tr key={row.id}>
-                  <td title={row.name}>{row.short_name}</td>
+                  <td title={t(row.name)}>{t(row.short_name)}</td>
                   <td><BucketTag bucket={row.bucket} /></td>
                   <td style={{ textAlign: 'right' }}>{row.px.toFixed(2)}</td>
                   <td style={{ textAlign: 'right' }} className={row.chg_1w >= 0 ? 'pos' : 'neg'}>
@@ -346,7 +346,7 @@ function OutcomesCard({ scenarioId }: { scenarioId: string }) {
           <div className="small">{t('胜率')} {data.alpha_win_rate_vs_equal != null ? `${(data.alpha_win_rate_vs_equal * 100).toFixed(0)}%` : '—'}</div>
         </div>
       </div>
-      <div className="small" style={{ marginTop: 8, color: 'var(--muted)' }}>{data.note}</div>
+      <div className="small" style={{ marginTop: 8, color: 'var(--muted)' }}>{t(data.note)}</div>
     </div>
   )
 }

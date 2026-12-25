@@ -11,6 +11,7 @@ import {
 import { t, tf, usePrefs } from '../prefs'
 import Chart from '../components/Chart'
 import { ScenarioListError } from '../components/Layout'
+import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
 
 const selectStyle: React.CSSProperties = {
@@ -48,7 +49,7 @@ function ScenarioCard({ bundle, scenarioMeta, role, bucketMax }: {
       </div>
       {scenarioMeta?.description && (
         <p style={{ margin: '0 0 10px', fontSize: 12.5, lineHeight: 1.55, color: 'var(--muted)' }}>
-          {scenarioMeta.description}
+          {t(scenarioMeta.description)}
         </p>
       )}
 
@@ -73,7 +74,7 @@ function ScenarioCard({ bundle, scenarioMeta, role, bucketMax }: {
                 <b>{s.method_name}</b>
                 <span style={{ color: 'var(--muted)', marginLeft: 8 }}>{s.layer === 'strategic' ? t('先验') : `${t('置信度')} ${fmtPct(s.confidence, 0)}`}</span>
               </div>
-              <div style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.5 }}>{s.rationale}</div>
+              <div style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.5 }} lang="zh-CN">{s.rationale}</div>
             </div>
           )
         })}
@@ -115,7 +116,7 @@ function ScenarioCard({ bundle, scenarioMeta, role, bucketMax }: {
       </div>
 
       <div className="kpi-label" style={{ margin: '12px 0 4px' }}>{t('结论')}</div>
-      <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.6 }}>{bundle.conclusion}</p>
+      <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.6 }} lang="zh-CN">{bundle.conclusion}</p>
 
       <div className="kpi-label" style={{ margin: '12px 0 4px' }}>{t('触发的风控')}</div>
       {triggered.length === 0 ? (
@@ -125,7 +126,7 @@ function ScenarioCard({ bundle, scenarioMeta, role, bucketMax }: {
           {triggered.map((g) => (
             <div key={g.rule} style={{ fontSize: 12 }}>
               <span className="status-warn">⚠ {t(g.label)}</span>
-              <span style={{ color: 'var(--muted)', marginLeft: 6 }}>{g.detail}</span>
+              <span style={{ color: 'var(--muted)', marginLeft: 6 }} lang="zh-CN">{g.detail}</span>
             </div>
           ))}
         </div>
@@ -221,6 +222,7 @@ export default function ScenariosPage() {
         </div>}
       </div>
 
+      <EngineTextNote />
       <div className="demo-banner">{t('Demo 演示数据 · 非投资建议 · 两个情景由同一决策引擎重算，仅输入数据的可见时点不同')}</div>
 
       {error && <LoadError error={error} reload={reload} />}

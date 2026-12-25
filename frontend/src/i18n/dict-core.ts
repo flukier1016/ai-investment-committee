@@ -225,10 +225,10 @@ export const dictCore: Record<string, string> = {
 
   // ---- 引擎生成的观点标签后缀（配合组合词前缀匹配）----
   '趋势转强': ' momentum turning up', '趋势偏弱': ' momentum weakening', '趋势维持': ' momentum holding',
-  '复苏受益': ' benefits in recovery', '复苏承压': ' pressured in recovery',
-  '过热受益': ' benefits in overheat', '过热承压': ' pressured in overheat',
-  '滞胀受益': ' benefits in stagflation', '滞胀承压': ' pressured in stagflation',
-  '衰退受益': ' benefits in recession', '衰退承压': ' pressured in recession',
+  '复苏受益': ' favored in recovery', '复苏承压': ' pressured in recovery',
+  '过热受益': ' favored in overheat', '过热承压': ' pressured in overheat',
+  '滞胀受益': ' favored in stagflation', '滞胀承压': ' pressured in stagflation',
+  '衰退受益': ' favored in recession', '衰退承压': ' pressured in recession',
   '相对中国债券更具性价比': ' more attractive vs China bonds',
   '相对中国股票更具性价比': ' more attractive vs China equity',
 

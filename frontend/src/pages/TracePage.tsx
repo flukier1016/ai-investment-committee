@@ -6,6 +6,7 @@ import { BUCKET_META, CLASS_META, fmtAsof, fmtBp, fmtDecisionId, fmtPct, fmtPp }
 import { useScenario } from '../scenario'
 import { t, tf, usePrefs } from '../prefs'
 import { ScenarioPicker } from '../components/Layout'
+import EngineTextNote from '../components/EngineTextNote'
 import LoadError from '../components/LoadError'
 import { useLoad } from '../useLoad'
 import type {
@@ -179,7 +180,7 @@ export default function TracePage() {
           <Kv k={t('汇总桶目标')} v={fmtPct(target[bucketId])} />
           <Kv k={t('闭合')} v={`${fmtPct(Object.values(bundle.attribution[bucketId]).reduce((s, x) => s + x, 0))}${tf(' 由先验 + 观点贡献 + 风控段闭合', ' = prior + view contributions + guardrail')}`} />
           <Kv k={t('来源信号')} v={view.source_signal_ids.join(', ')} />
-          <div className="codebox">{JSON.stringify({ attribution_for_bucket: bundle.attribution[bucketId], view }, null, 2)}</div>
+          <div className="codebox" lang="zh-CN">{JSON.stringify({ attribution_for_bucket: bundle.attribution[bucketId], view }, null, 2)}</div>
         </>
       ),
     })
@@ -267,7 +268,7 @@ export default function TracePage() {
             </div>
             <div className="final-copy">
               <b>{t('最终建议')}</b>
-              <p>{bundle.conclusion}</p>
+              <p lang="zh-CN">{bundle.conclusion}</p>
             </div>
           </div>
         </div>
@@ -581,7 +582,7 @@ export default function TracePage() {
                       <div className="underlying-head"><span>{t('标的')}</span><span>{t('底仓')}</span><span>{t('目标')}</span><span>{t('变化')}</span></div>
                       {bucketAssets.map((a) => (
                         <div key={a.id} className="underlying-row">
-                          <span className="asset-name" title={a.name}>{a.name}</span>
+                          <span className="asset-name">{t(a.name)}</span>
                           <span className="num">{fmtPct(a.prior)}</span>
                           <span className="num"><b>{fmtPct(a.target)}</b></span>
                           <span className="num" style={{ color: a.target - a.prior >= 0 ? 'var(--red)' : 'var(--green)' }}>{fmtPp(a.target - a.prior)}</span>
@@ -658,7 +659,7 @@ export default function TracePage() {
           style={{ marginBottom: 12 }}>
           <b>{bundle.committee_review.verdict.result === 'clean_pass' ? t('通过质询')
             : bundle.committee_review.verdict.result === 'blocked' ? t('不予放行') : t('有保留通过')}</b>
-          <span>{bundle.committee_review.verdict.text}</span>
+          <span lang="zh-CN">{bundle.committee_review.verdict.text}</span>
         </div>
         <RiskPerspectiveCards perspectives={bundle.committee_review.risk_perspectives} />
         <div className="committee-grid">
@@ -666,10 +667,10 @@ export default function TracePage() {
             <details key={c.id} className="attrib-drill" style={{ ['--asset-color' as string]: 'var(--rose)' }}>
               <summary>
                 <span style={{ color: 'var(--rose)' }}>{t('质疑')}</span>
-                <span className="challenge-text">{c.text}</span>
+                <span className="challenge-text" lang="zh-CN">{c.text}</span>
               </summary>
               <div style={{ padding: '8px 10px', fontSize: 12.5, lineHeight: 1.7 }}>
-                <b style={{ color: 'var(--method-risk-parity)' }}>{t('回应')}</b>：{c.response.text}
+                <b style={{ color: 'var(--method-risk-parity)' }}>{t('回应')}</b>{tf('：', ': ')}<span lang="zh-CN">{c.response.text}</span>
                 {typeof c.refs.view_id === 'string' && (
                   <button className="text-btn" style={{ marginLeft: 8 }}
                     onClick={() => openView(c.refs.view_id as string)}>{t('查看该观点血缘')}</button>
@@ -699,7 +700,7 @@ export default function TracePage() {
               <tbody>
                 {(detailExpanded ? bundle.assets : bundle.assets.slice(0, 9)).map((a) => (
                   <tr key={a.id}>
-                    <td>{a.name}</td>
+                    <td>{t(a.name)}</td>
                     <td style={{ color: bucketById[a.bucket].color }}>{t(bucketById[a.bucket].label)}</td>
                     <td className="num">{fmtPct(a.prior)}</td>
                     <td className="num">{fmtPct(a.target)}</td>
@@ -723,7 +724,7 @@ export default function TracePage() {
                 <b>{a.triggered ? t('触发') : t('通过')}</b>
                 <span title={`${tf('规则编号：', 'Rule ID: ')}${a.rule}`}>
                   <span className="check-name">{t(a.label)}</span><br />
-                  <span className="small">{a.detail}</span>
+                  <span className="small" lang="zh-CN">{a.detail}</span>
                 </span>
               </div>
             ))}
@@ -731,6 +732,7 @@ export default function TracePage() {
         </section>
       </section>
 
+      <EngineTextNote />
       <p className="footnote">{t('Demo 演示数据 · 所有数字由后端确定性代码从数据快照计算，前端只读展示 · 非投资建议')}</p>
 
       {/* ===== 血缘抽屉 ===== */}
@@ -865,7 +867,7 @@ function RiskPerspectiveCards({ perspectives }: { perspectives: CommitteeRiskPer
                   </>
                 )}
               </div>
-              <p className="risk-perspective-text">{perspective.text}</p>
+              <p className="risk-perspective-text" lang="zh-CN">{perspective.text}</p>
               {perspective.role === 'neutral' && (
                 <p className="risk-perspective-note">{t('换手代理，非实际成交')}</p>
               )}
@@ -886,8 +888,9 @@ function MethodBadge({ methodId, compact = false }: { methodId: string; compact?
   return <span className={`method-badge ${compact ? 'compact' : ''}`} style={{ ['--method-color' as string]: method.color }}>{method.name}</span>
 }
 
-function Kv({ k, v }: { k: string; v: string }) {
-  return <div className="kv"><div className="k">{k}</div><div>{v}</div></div>
+/** engine：值由引擎写成，固定是中文。 */
+function Kv({ k, v, engine }: { k: string; v: string; engine?: boolean }) {
+  return <div className="kv"><div className="k">{k}</div><div lang={engine ? 'zh-CN' : undefined}>{v}</div></div>
 }
 
 function CompactP({ view, assetById, bucketId = '', limit = Infinity }: {
@@ -899,7 +902,7 @@ function CompactP({ view, assetById, bucketId = '', limit = Infinity }: {
   return (
     <>
       {shown.map(([aid, exposure]) => (
-        <span key={aid} className="matrix-chip">{assetById[aid]?.name ?? aid} {exposure > 0 ? '+' : ''}{exposure}</span>
+        <span key={aid} className="matrix-chip">{t(assetById[aid]?.name ?? aid)} {exposure > 0 ? '+' : ''}{exposure}</span>
       ))}
       {hidden > 0 && <span className="matrix-chip">{tf(`+${hidden} 项`, `+${hidden} more`)}</span>}
     </>
@@ -952,7 +955,7 @@ function SignalCard({ signal, bucketById, selected, onOpen }: {
           <span key={bid} className="chip abstain">{t(bucketById[bid]?.label ?? bid)} {t('弃权')}</span>
         ))}
       </div>
-      <div className="rationale">{signal.rationale}</div>
+      <div className="rationale" lang="zh-CN">{signal.rationale}</div>
     </article>
   )
 }
@@ -969,7 +972,7 @@ function SignalDetails({ signal }: { signal: TracedSignal }) {
       <Kv k={t('专家版本')} v={`${signal.agent_id} / ${signal.agent_version}`} />
       <Kv k={t('代码版本')} v={signal.code_version} />
       <Kv k={t('来源引用')} v={signal.source_refs.join(', ')} />
-      <div className="codebox">{JSON.stringify({
+      <div className="codebox" lang="zh-CN">{JSON.stringify({
         values: signal.values, abstain: signal.abstain, params: signal.params,
         inputs: signal.inputs, derivation: signal.derivation,
       }, null, 2)}</div>
@@ -991,19 +994,19 @@ function ViewDetails({ view, bundle, methodId, assetById, onOpenTrace }: {
       <Kv k={t('观点ID')} v={view.view_id} />
       <Kv k={t('来源方法')} v={METHOD_INFO[methodId].name} />
       <Kv k={t('来源信号')} v={view.source_signal_ids.join(', ')} />
-      <Kv k={t('观点涉及资产')} v={Object.keys(view.P).map((id) => assetById[id]?.name ?? id).join(' / ')} />
+      <Kv k={t('观点涉及资产')} v={Object.keys(view.P).map((id) => t(assetById[id]?.name ?? id)).join(' / ')} />
       <Kv k={t('观点收益')} v={fmtBp(view.Q)} />
-      <Kv k={t('P 构造')} v={view.P_derivation} />
-      <Kv k={t('Q 推导')} v={view.Q_derivation} />
-      <Kv k={t('置信度')} v={view.confidence_derivation ? `${fmtPct(view.confidence, 2)} · ${view.confidence_derivation}` : fmtPct(view.confidence, 2)} />
+      <Kv k={t('P 构造')} v={view.P_derivation} engine />
+      <Kv k={t('Q 推导')} v={view.Q_derivation} engine />
+      <Kv k={t('置信度')} v={view.confidence_derivation ? `${fmtPct(view.confidence, 2)} · ${view.confidence_derivation}` : fmtPct(view.confidence, 2)} engine />
       <Kv k={t('观点方差')} v={view.view_variance.toExponential(4)} />
       <Kv k={t('不确定性')} v={view.Omega.toExponential(4)} />
       <Kv k={t('权重推力')} v={`${fmtPp(view.lambda)}${view.lambda !== view.lambda_raw ? tf(`（原始 ${fmtPp(view.lambda_raw)}，已按构造纪律调整）`, ` (raw ${fmtPp(view.lambda_raw)}, adjusted by discipline)`) : ''}`} />
-      <Kv k={t('推导')} v={view.derivation} />
+      <Kv k={t('推导')} v={view.derivation} engine />
       <button className="text-btn" type="button" onClick={onOpenTrace}>{t('在技术工作台查看完整计算')}</button>
       <div className="codebox">{JSON.stringify({ P: view.P }, null, 2)}</div>
       <div className="group-title">{t('源信号')}</div>
-      {signals.map((s) => <div key={s.signal_id} className="codebox">{s.signal_id}{'\n'}{s.rationale}</div>)}
+      {signals.map((s) => <div key={s.signal_id} className="codebox" lang="zh-CN">{s.signal_id}{'\n'}{s.rationale}</div>)}
     </>
   )
 }
@@ -1036,8 +1039,8 @@ function WideMatrix({ bundle, assetOrder, assetById, bucketById, viewMethodId, o
               const asset = assetById[aid]
               const bucket = bucketById[asset.bucket]
               return (
-                <th key={aid} className="matrix-asset-head" title={asset.name} style={{ ['--asset-color' as string]: bucket.color }}>
-                  <span className="matrix-asset-name">{asset.short_name}</span>
+                <th key={aid} className="matrix-asset-head" title={t(asset.name)} style={{ ['--asset-color' as string]: bucket.color }}>
+                  <span className="matrix-asset-name">{t(asset.short_name)}</span>
                   <span className="matrix-asset-code">{asset.code}</span>
                   <span className="matrix-asset-category">{t(bucket.label)}</span>
                 </th>
@@ -1106,28 +1109,28 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
 
   const steps = [
     {
-      no: '壹', stage: t('立本'), color: 'var(--method-risk-parity)',
+      no: tf('壹', '1'), stage: t('立本'), color: 'var(--method-risk-parity)',
       title: t('Risk Parity 反推战略先验'),
       body: t('先由协方差与四大类风险预算得到战略底仓，再反向求隐含均衡收益，作为一切观点的锚。'),
       formula: 'π = δΣw_RP',
       live: <>{t('风险厌恶')} δ = <b>{delta}</b> · {t('桶级先验收益')}<b>{fmtBp(Math.min(...piValues))}</b> ~ <b>{fmtBp(Math.max(...piValues))}</b></>,
     },
     {
-      no: '贰', stage: t('集议'), color: 'var(--method-cta)',
+      no: tf('贰', '2'), stage: t('集议'), color: 'var(--method-cta)',
       title: t('三专家装配观点议案'),
       body: t('P 定义资产暴露，Q 锚定先验隐含收益再加信号倾斜，置信度经校准映射为不确定性 Ω。'),
-      formula: 'Q = P·π + 倾斜 · Ω = ((1−c)/c)·σ²_view',
+      formula: tf('Q = P·π + 倾斜 · Ω = ((1−c)/c)·σ²_view', 'Q = P·π + tilt · Ω = ((1−c)/c)·σ²_view'),
       live: <>{t('议案')}<b>{views.length}</b>{tf(' 条', '')} · {t('置信度')} <b>{fmtPct(Math.min(...confValues), 0)}</b> ~ <b>{fmtPct(Math.max(...confValues), 0)}</b></>,
     },
     {
-      no: '叁', stage: t('合议'), color: 'var(--bl)',
+      no: tf('叁', '3'), stage: t('合议'), color: 'var(--bl)',
       title: t('Black-Litterman Model 贝叶斯融合'),
       body: t('观点与先验按不确定性加权融合；置信度越低，观点对后验收益与权重推力的话语权越小。'),
-      formula: 'μ_BL = π + τΣPᵀ(PτΣPᵀ+Ω)⁻¹(Q−Pπ)',
+      formula: 'λ = (τ/δ)(PτΣPᵀ+Ω)⁻¹(Q−Pπ) · μ = π + δΣPᵀλ',
       live: <>τ = <b>{tau}</b> · {t('采纳')} <b>{adopted.length}</b> · {t('截断')} <b>{cappedViews.length}</b> · {t('未采纳')} <b>{rejectedViews.length}</b></>,
     },
     {
-      no: '肆', stage: t('守界'), color: 'var(--rose)',
+      no: tf('肆', '4'), stage: t('守界'), color: 'var(--rose)',
       title: t('推力合成与风控投影'),
       body: t('按每条观点的权重推力 λ 合成目标，再投影进禁止做空、单资产上限、波动预算与闭合约束。'),
       formula: 'w_target = Project(w_prior + Σλ_kP_k)',
@@ -1198,11 +1201,11 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
 
               <div className="trace-line"><b>{t('暴露构成 P')}</b>
                 <span>
-                  {view.P_derivation}
+                  <span lang="zh-CN">{view.P_derivation}</span>
                   <span className="p-expo">
                     {shownEntries.map(([aid, v]) => (
                       <span key={aid} className="p-expo-row">
-                        <span className="p-expo-name" title={assetById[aid]?.name ?? aid}>{assetById[aid]?.short_name ?? aid}</span>
+                        <span className="p-expo-name" title={t(assetById[aid]?.name ?? aid)}>{t(assetById[aid]?.short_name ?? aid)}</span>
                         <span className="bar"><span style={{ width: `${(Math.abs(v) / maxExpo) * 100}%`, background: v >= 0 ? 'var(--red)' : 'var(--green)' }}></span></span>
                         <span className="num" style={{ color: v >= 0 ? 'var(--red)' : 'var(--green)' }}>{v > 0 ? '+' : ''}{v}</span>
                       </span>
@@ -1210,7 +1213,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                     {entries.length > shownEntries.length && <span className="small">{tf(`…另 ${entries.length - shownEntries.length} 项，完整暴露见观点矩阵`, `… ${entries.length - shownEntries.length} more; see View Matrix`)}</span>}
                   </span>
                   <code>{negativeSum > 0
-                    ? `${t('多头腿')} ΣP⁺=${positiveSum.toFixed(3)}；${t('空头腿')} Σ|P⁻|=${negativeSum.toFixed(3)}`
+                    ? `${t('多头腿')} ΣP⁺=${positiveSum.toFixed(3)}${tf('；', '; ')}${t('空头腿')} Σ|P⁻|=${negativeSum.toFixed(3)}`
                     : `${t('绝对观点腿')} ΣP=${positiveSum.toFixed(3)}`}</code>
                 </span>
               </div>
@@ -1226,7 +1229,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                     <span className="op">=</span>
                     <span className="q-chip total"><small>{t('观点收益 Q')}</small>{fmtBp(view.Q)}</span>
                   </span>
-                  <span className="small">{view.Q_derivation}</span>
+                  <span className="small" lang="zh-CN">{view.Q_derivation}</span>
                 </span>
               </div>
 
@@ -1236,7 +1239,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                   <span className="conf-track" style={{ ['--method-color' as string]: METHOD_INFO[methodId].color }}><span style={{ width: `${view.confidence * 100}%` }}></span></span>
                   <br />
                   <code>Ω = ((1−{view.confidence.toFixed(4)})/{view.confidence.toFixed(4)}) × {view.view_variance.toExponential(4)} = {view.Omega.toExponential(4)}</code>
-                  {view.confidence_derivation && <span className="small">{t('置信度')}：{view.confidence_derivation}</span>}
+                  {view.confidence_derivation && <span className="small">{t('置信度')}{tf('：', ': ')}<span lang="zh-CN">{view.confidence_derivation}</span></span>}
                   <span className="small">{t('置信度越低 → Ω 越大 → 该议案在合议中的话语权越小')}</span>
                 </span>
               </div>
@@ -1257,7 +1260,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                 </span>
               </div>
 
-              <div className="trace-line"><b>{t('业务判断')}</b><span>{view.derivation}</span></div>
+              <div className="trace-line"><b>{t('业务判断')}</b><span lang="zh-CN">{view.derivation}</span></div>
 
               <div className="trace-line"><b>{t('归因去向')}</b>
                 <span>
@@ -1275,7 +1278,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
                 </span>
               </div>
 
-              <div className="trace-line"><b>{t('来源信号')}</b><span><code>{signal?.signal_id ?? ''}</code><br />{`${signal?.agent_id ?? ''} ${signal?.agent_version ?? ''} · ${signal?.code_version ?? ''}`}<br />{signal?.rationale ?? ''}</span></div>
+              <div className="trace-line"><b>{t('来源信号')}</b><span><code>{signal?.signal_id ?? ''}</code><br />{`${signal?.agent_id ?? ''} ${signal?.agent_version ?? ''} · ${signal?.code_version ?? ''}`}<br /><span lang="zh-CN">{signal?.rationale}</span></span></div>
               <div className="trace-line"><b>{t('输入与指纹')}</b><span>{sourceInputs}</span></div>
             </article>
           )

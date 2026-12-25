@@ -143,7 +143,7 @@ export default function BacktestPage() {
       </div>
 
       <div className="demo-banner">
-        {t('Demo 演示数据 · 非投资建议')}{data?.note ? ` · ${data.note}` : ''}
+        {t('Demo 演示数据 · 非投资建议')}{data?.note ? ` · ${t(data.note)}` : ''}
       </div>
 
       {error && <LoadError error={error} reload={reload} usesSavedConfig />}
@@ -233,7 +233,7 @@ export default function BacktestPage() {
                 </table>
               </div>
               {data.walk_forward?.oos_note && (
-                <p style={{ margin: '8px 0 0', fontSize: 11.5, color: 'var(--muted)' }}>{data.walk_forward.oos_note}</p>
+                <p style={{ margin: '8px 0 0', fontSize: 11.5, color: 'var(--muted)' }}>{t(data.walk_forward.oos_note)}</p>
               )}
             </div>
           </div>
