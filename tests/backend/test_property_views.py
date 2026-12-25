@@ -144,6 +144,7 @@ def test_clock_probabilities_are_a_distribution_and_rise_with_growth(config):
 
     def probabilities(pmi: float) -> dict:
         macro = pd.DataFrame({"month": [f"2026-0{m}" for m in range(1, 7)],
+                              "publish_date": pd.date_range("2026-01-31", periods=6, freq="ME"),
                               "pmi_cn": [50.0] * 5 + [pmi], "cpi_yoy_cn": [2.5] * 6})
         return clock_signal(_slice(prices, macro=macro), config)[1]["probs"]
 

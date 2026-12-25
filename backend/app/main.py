@@ -20,7 +20,7 @@ from .api.guard import BodyLimit, client_id, compute_gate
 from .api.routes import router
 from .domain.guardrails import InfeasibleConstraintsError
 from .domain.market_data import DataError
-from .services.store import Busy
+from .services.store import Busy, DecisionIdCollision
 
 MAX_BODY_BYTES = 64 * 1024  # 一份完整配置不到 2 KB
 
@@ -78,6 +78,7 @@ def _typed_error(status: int, error_type: str, headers: dict[str, str] | None = 
 # 引擎的类型化错误：调用方改输入或参数就能解决的回 4xx，不冒充服务故障
 app.add_exception_handler(DataError, _typed_error(400, ""))  # 用具体子类名：无数据、历史不足等
 app.add_exception_handler(InfeasibleConstraintsError, _typed_error(400, "InfeasibleConstraints"))
+app.add_exception_handler(DecisionIdCollision, _typed_error(409, "DecisionIdCollision"))
 app.add_exception_handler(Busy, _typed_error(503, "Busy", {"Retry-After": "10"}))
 
 

@@ -1111,7 +1111,7 @@ function TraceDetails({ bundle, focusViewId, viewMethodId, viewBucketIds, contri
           const rejected = view.lambda === 0 && view.lambda_raw !== 0
           const shownEntries = entries.slice(0, 6)
           const impacted = viewBucketIds(view)
-          const sourceInputs = (signal?.inputs ?? []).map((i) => `${i.data_id} · ${i.asof} · ${i.hash}`).join('；')
+          const sourceInputs = (signal?.inputs ?? []).map((i) => `${i.data_id} · ${i.asof} · ${i.content_hash ?? i.hash}`).join('；')
           return (
             <article key={view.view_id} id={`trace-${view.view_id}`}
               className={`trace-view-card ${view.view_id === focusViewId ? 'focused' : ''}`}

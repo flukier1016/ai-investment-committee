@@ -18,6 +18,22 @@
 
 ## 未发布
 
+- **页面上的决策编号都能打开**：回测、日更、周报和驾驶舱展示的编号来自现算的决策，
+  原先逐个返回 404。现在默认配置的决策按编号重放：先核对编号与当前数据、默认配置
+  一致，再原样算回；API、Markdown 纪要和命令行共用。自定义配置的编号把参数摘要从
+  6 位加长到 12 位，默认编号不变；同一编号下输入或参数不同时拒绝返回，不再拿别人
+  的结果顶替。
+  验收：`tests/backend/test_traceability.py::test_every_displayed_decision_id_can_be_opened`、
+  `tests/backend/test_traceability.py::test_replay_reproduces_the_original_record`、
+  `tests/backend/test_traceability.py::test_replay_never_answers_for_an_id_it_cannot_prove`、
+  `tests/backend/test_traceability.py::test_same_id_with_different_inputs_is_refused`。
+
+- **逐数据集内容摘要**：每条信号的每个输入多一个 `content_hash`，覆盖该数据集 as-of
+  可见的全部内容。原先所有输入写的是同一个整份指纹，而它只看最新一行，历史数据
+  被修订也看不出来。溯源页、纪要和命令行都显示；旧记录没有这个字段仍可打开。
+  验收：`tests/backend/test_traceability.py::test_content_hash_covers_one_dataset_and_ignores_the_future`、
+  `tests/backend/test_traceability.py::test_report_and_cli_print_the_content_hash_of_every_input`。
+
 - **公开演示的资源上限**：请求体最大 64 KB；回测和日更同一时刻只重算一份，相同请求
   共用结果，排队满了返回 503（周频回测要占 7 到 8 秒 CPU，原先可以并发触发）。被限流
   拒绝的来源不再留下记录，伪造来源地址刷不爆内存。回测、日更缓存各最多 100 份，

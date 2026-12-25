@@ -20,6 +20,8 @@ class DataInput(BaseModel):
     source: str
     asof: str
     hash: str
+    content_hash: str | None = Field(
+        default=None, description="仅该数据集可见内容的摘要；旧记录没有")
 
 
 class TracedSignal(BaseModel):

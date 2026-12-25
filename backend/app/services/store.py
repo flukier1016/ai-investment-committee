@@ -29,6 +29,10 @@ _derived_queue = threading.BoundedSemaphore(8)  # 正在算和排队等的请求
 _index_rows: dict[Path, tuple[int, dict]] = {}
 
 
+class DecisionIdCollision(ValueError):
+    """同一编号下已有另一组输入或参数的记录。"""
+
+
 class Busy(RuntimeError):
     """派生结果的重算队列已满。"""
 
@@ -37,14 +41,23 @@ def _path(decision_id: str) -> Path:
     return RUNS / f"{decision_id}.json"
 
 
+def _identity(record: DecisionRecord) -> tuple:
+    return record.scenario_id, record.asof[:10], record.input_fingerprint, record.config
+
+
 def save(record: DecisionRecord) -> DecisionRecord:
     RUNS.mkdir(parents=True, exist_ok=True)
     path = _path(record.decision_id)
     if path.exists():  # 不可变：已存在即返回原记录
         try:
-            return DecisionRecord.model_validate_json(path.read_text(encoding="utf-8"))
+            stored = DecisionRecord.model_validate_json(path.read_text(encoding="utf-8"))
         except Exception:
             pass  # 并发半写残留：用本次（确定性相同的）记录原子覆盖
+        else:
+            # 编号只含摘要前缀，返回前核对全量：绝不把别的参数算出的结果当成这次的
+            if _identity(stored) != _identity(record):
+                raise DecisionIdCollision(f"编号 {record.decision_id} 已被另一组输入或参数占用")
+            return stored
     _evict_oldest("dec_*.json", MAX_RECORDS)
     # 原子写（唯一临时名 + os.replace）：并发请求写同一决策时，
     # 读者永远只能看到完整文件，不会读到半写状态（CI 并发曾暴露此竞态）

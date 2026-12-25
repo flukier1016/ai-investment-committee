@@ -24,6 +24,7 @@ from ..schemas.config import AllocationConfig
 from ..schemas.decision import DecisionRecord
 from ..services import outcomes, store
 from ..services.bundle import to_bundle
+from ..services.replay import replay
 from ..services.report import write_decision_report
 from ..services.weekly import build_weekly
 
@@ -73,8 +74,10 @@ class RunRequest(BaseModel):
 
 
 def _record(decision_id: str) -> DecisionRecord:
+    """先查落库记录；没有就尝试按编号重放（回测、日更展示的编号都不逐条落库）。"""
     try:
-        record = store.get(decision_id)
+        record = store.get(decision_id) or replay(
+            decision_id, {s["id"] for s in _scenarios()["scenarios"]})
     except (ValidationError, UnicodeError) as exc:
         raise HTTPException(500, "决策记录文件损坏，无法解析") from exc
     if record is None:

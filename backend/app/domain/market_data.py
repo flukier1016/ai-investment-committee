@@ -45,6 +45,10 @@ def dataset_digest() -> str:
     return digest.hexdigest()
 
 
+MACRO_COLUMNS = {"macro:PMI_CN": "pmi_cn", "macro:CPI_CN": "cpi_yoy_cn"}
+ERP_COLUMNS = {"fundamental:CSI300_EP": "csi300_ep", "yield:CGB10Y": "cgb10y_yield"}
+
+
 @dataclass(frozen=True)
 class MarketSlice:
     """as-of 时点可见的全部数据。"""
@@ -56,9 +60,29 @@ class MarketSlice:
     fingerprint: str          # 输入指纹
 
     def input_meta(self, data_id: str, source: str = "demo") -> dict:
+        """hash 是整份切片的指纹前缀（与决策编号同源）；content_hash 只覆盖这一个数据集。"""
         return {"data_id": data_id, "source": source,
                 "asof": self.asof.date().isoformat(),
-                "hash": self.fingerprint[:16]}
+                "hash": self.fingerprint[:16], "content_hash": self.content_hash(data_id)}
+
+    def content_hash(self, data_id: str) -> str:
+        """该数据集 as-of 可见内容的完整摘要：改动任何一天的历史都会变，未来数据不影响。
+
+        只看内容不看名字：两个信号用不同名称引用同一份价格面板时，摘要相同。
+        """
+        dates, values, labels = self._visible(data_id)
+        digest = hashlib.sha256("\n".join(labels).encode() + b"\0")
+        digest.update(pd.DatetimeIndex(dates).to_numpy("datetime64[D]").astype("<i8").tobytes())
+        digest.update(values.to_numpy(dtype="<f8").tobytes())
+        return digest.hexdigest()[:16]
+
+    def _visible(self, data_id: str) -> tuple[pd.Index | pd.Series, pd.DataFrame, list[str]]:
+        if data_id.startswith("px:"):
+            return self.prices.index, self.prices, list(self.prices.columns)
+        if data_id in MACRO_COLUMNS:
+            return (self.macro["publish_date"], self.macro[[MACRO_COLUMNS[data_id]]],
+                    self.macro["month"].astype(str).tolist())
+        return self.erp.index, self.erp[[ERP_COLUMNS[data_id]]], []
 
 
 def trading_dates() -> pd.DatetimeIndex:

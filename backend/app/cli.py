@@ -28,6 +28,7 @@ from .domain.stance import resolve_bucket_stances
 from .schemas.config import AllocationConfig
 from .schemas.decision import DecisionRecord, TracedSignal, View
 from .services import outcomes, store
+from .services.replay import replay
 from .services.report import write_decision_report
 
 
@@ -114,7 +115,9 @@ def _validate_decision_id(decision_id: str) -> str:
 def _load_record(decision_id: str) -> DecisionRecord:
     decision_id = _validate_decision_id(decision_id)
     try:
-        record = store.get(decision_id)
+        # 回测、日更、周报展示的编号不逐条落库：默认配置的决策按编号重放
+        record = store.get(decision_id) or replay(
+            decision_id, {item["id"] for item in _scenario_catalog().get("scenarios", [])})
     except (OSError, UnicodeError, ValidationError) as exc:
         _fail(f"决策记录损坏或不可读（{type(exc).__name__}）", code=1)
     if record is None:
@@ -399,6 +402,7 @@ def _print_signals(
     inputs.add_column("source", overflow="fold")
     inputs.add_column("as-of")
     inputs.add_column("hash", overflow="fold")
+    inputs.add_column("content_hash", overflow="fold")
     inputs.add_column("记录指纹前缀匹配")
 
     for signal_id in signal_ids:
@@ -407,7 +411,7 @@ def _print_signals(
         if signal is None:
             warnings.append(f"观点引用了缺失信号 {signal_id}")
             details.add_row(relationship, signal_id, "状态", "来源信号缺失")
-            inputs.add_row(signal_id, "—", "—", "—", "—", "异常")
+            inputs.add_row(signal_id, "—", "—", "—", "—", "—", "异常")
             continue
         rows = (
             ("方法", _method_name(signal)),
@@ -429,7 +433,7 @@ def _print_signals(
                 value,
             )
         if not signal.inputs:
-            inputs.add_row(signal_id, "—", "—", "—", "—", "无输入")
+            inputs.add_row(signal_id, "—", "—", "—", "—", "—", "无输入")
             continue
         for data_input in signal.inputs:
             matches = bool(data_input.hash) and record.input_fingerprint.startswith(data_input.hash)
@@ -442,6 +446,7 @@ def _print_signals(
                 data_input.source,
                 data_input.asof,
                 data_input.hash,
+                data_input.content_hash or "—",
                 "是" if matches else "异常",
             )
     console.print(details)

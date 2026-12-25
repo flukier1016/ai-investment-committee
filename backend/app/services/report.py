@@ -487,8 +487,8 @@ def write_decision_report(record: DecisionRecord) -> str:
         "",
         "### 观点 → 信号 → 输入数据血缘索引",
         "",
-        "| 观点技术标识 | 信号技术标识 | 来源方法 | data_id | source | asof | hash |",
-        "|---|---|---|---|---|---|---|",
+        "| 观点技术标识 | 信号技术标识 | 来源方法 | data_id | source | asof | hash | content_hash |",
+        "|---|---|---|---|---|---|---|---|",
     ]
 
     linked_signal_ids: set[str] = set()
@@ -499,7 +499,7 @@ def write_decision_report(record: DecisionRecord) -> str:
             if signal is None or not signal.inputs:
                 lines.append(
                     f"| {_code(view.view_id)} | {_code(signal_id)} | "
-                    f"{_cell(_method_name(signal))} | — | — | — | — |"
+                    f"{_cell(_method_name(signal))} | — | — | — | — | — |"
                 )
                 continue
             for data_input in signal.inputs:
@@ -507,7 +507,7 @@ def write_decision_report(record: DecisionRecord) -> str:
                     f"| {_code(view.view_id)} | {_code(signal_id)} | "
                     f"{_cell(_method_name(signal))} | {_code(data_input.data_id)} | "
                     f"{_cell(data_input.source)} | {_cell(data_input.asof)} | "
-                    f"{_code(data_input.hash)} |"
+                    f"{_code(data_input.hash)} | {_code(data_input.content_hash or '—')} |"
                 )
 
     for signal_id in _ordered_signal_ids(record):
@@ -518,14 +518,15 @@ def write_decision_report(record: DecisionRecord) -> str:
         if signal is None or not signal.inputs:
             lines.append(
                 f"| {relationship} | {_code(signal_id)} | {_cell(_method_name(signal))} | "
-                "— | — | — | — |"
+                "— | — | — | — | — |"
             )
             continue
         for data_input in signal.inputs:
             lines.append(
                 f"| {relationship} | {_code(signal_id)} | {_cell(_method_name(signal))} | "
                 f"{_code(data_input.data_id)} | {_cell(data_input.source)} | "
-                f"{_cell(data_input.asof)} | {_code(data_input.hash)} |"
+                f"{_cell(data_input.asof)} | {_code(data_input.hash)} | "
+                f"{_code(data_input.content_hash or '—')} |"
             )
 
     lines += [

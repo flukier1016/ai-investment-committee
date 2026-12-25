@@ -32,6 +32,7 @@ export interface DataInput {
   source: string
   asof: string
   hash: string
+  content_hash?: string | null
 }
 
 export interface TracedSignal {
