@@ -84,10 +84,10 @@ function DailyBody({ data, assets }: { data: Record<string, any>; assets: AssetO
   }), [data, lang, theme]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const bucketOption = useMemo<EChartsOption>(() => ({
-    // 手机和两列并排时每格只有四十来像素，放不下 Commodities 这样的长词
+    // 手机上每格只有四十来像素。横排的 Foreign 和 Commodities 会挨上，竖过来才分得开
     media: [{
       query: { maxWidth: 480 },
-      option: { xAxis: { axisLabel: { fontSize: 10.5, formatter: (name: string) => twoLines(name).replace('Commodities', 'Commod-\nities') } } },
+      option: { xAxis: { axisLabel: { fontSize: 10, rotate: 90, interval: 0, formatter: (name: string) => name } } },
     }],
     tooltip: {
       trigger: 'axis',

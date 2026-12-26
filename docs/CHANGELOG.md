@@ -18,6 +18,10 @@
 
 ## 未发布
 
+- **手机上的桶名不再叠在一起**：日更图里 Foreign 和 Commodities 原先挨着，换一套更宽的字体就会压住。现在窄图把桶名竖过来。溯源页战略底仓的 Commodities 原先比格子宽，字伸进旁边的进度条，宽字体上会被盖住一截。现在这一列按字宽留够。
+  验收：`frontend/e2e/chart-palette.spec.ts::图表里的文字互不压住`、
+  `frontend/e2e/layout-contrast.spec.ts::九个页面夜间文字对比度达标`。
+
 - **命令行溯源把编号和哈希原样打出来**：表格一窄，信号编号和内容哈希会折成两行，复制出来对不上。现在这几项各占一行，不再从中间断开。请求一直发不完时，英文界面写明是请求来得太慢。
   验收：`tests/backend/test_traceability.py::test_report_and_cli_print_the_content_hash_of_every_input`、
   `tests/backend/test_cli.py::test_trace_reads_record_and_keeps_all_views_signals_hashes_and_full_method_names`、

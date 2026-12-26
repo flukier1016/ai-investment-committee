@@ -2203,7 +2203,8 @@
       .wide-matrix .matrix-row-label { width: 148px; min-width: 148px; max-width: 148px; }
       .wide-matrix .method-badge { white-space: normal; }
       .metric-row { grid-template-columns: 1fr; }
-      .prior-row { grid-template-columns: 82px 1fr auto; }
+      /* Commodities 是一个词，82px 放不下时字会伸进旁边的进度条，宽字体上会被盖住 */
+      .prior-row { grid-template-columns: 8em 1fr auto; }
       .weight-row { grid-template-columns: 1fr; }
       .weight-heading {
         grid-row: auto;
