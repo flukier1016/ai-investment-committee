@@ -12,6 +12,7 @@ const REASON_ZH: Record<string, string> = {
 const REASON_EN: Record<number, string> = {
   400: 'these settings or dates cannot be computed',
   404: 'this decision or scenario does not exist',
+  408: 'the request took too long to arrive',
   409: 'this decision ID already belongs to different inputs',
   413: 'the request is too large',
   429: 'too many computations, please slow down',

@@ -381,6 +381,11 @@ def _signal_relationships(
     return ordered, relations
 
 
+def _audit_line(console: Console, text: str) -> None:
+    """审计行不折行：编号、哈希和方法名必须能原样复制。"""
+    console.print(text, soft_wrap=True, overflow="ignore", crop=False)
+
+
 def _print_signals(
     console: Console,
     record: DecisionRecord,
@@ -388,28 +393,16 @@ def _print_signals(
     relations: dict[str, list[str]],
     warnings: list[str],
 ) -> None:
-    details = Table(title="观点 → 信号")
-    details.add_column("关系", overflow="fold")
-    details.add_column("信号技术标识", overflow="fold")
-    details.add_column("字段")
-    details.add_column("值", overflow="fold")
-
-    inputs = Table(title="信号 → 输入哈希")
-    inputs.add_column("信号技术标识", overflow="fold")
-    inputs.add_column("data_id", overflow="fold")
-    inputs.add_column("source", overflow="fold")
-    inputs.add_column("as-of")
-    inputs.add_column("hash", overflow="fold")
-    inputs.add_column("content_hash", overflow="fold")
-    inputs.add_column("记录指纹前缀匹配")
+    _audit_line(console, "观点 → 信号")
+    _audit_line(console, "信号 → 输入哈希")
 
     for signal_id in signal_ids:
         signal = record.signals_by_id.get(signal_id)
-        relationship = "\n".join(relations.get(signal_id) or ["未形成观点"])
+        relationship = "；".join(relations.get(signal_id) or ["未形成观点"])
         if signal is None:
             warnings.append(f"观点引用了缺失信号 {signal_id}")
-            details.add_row(relationship, signal_id, "状态", "来源信号缺失")
-            inputs.add_row(signal_id, "—", "—", "—", "—", "—", "异常")
+            _audit_line(console, f"{relationship} {signal_id} 状态 来源信号缺失")
+            _audit_line(console, f"{signal_id} — — — — — 异常")
             continue
         rows = (
             ("方法", _method_name(signal)),
@@ -423,32 +416,21 @@ def _print_signals(
             ("derivation", signal.derivation),
             ("rationale", signal.rationale),
         )
-        for index, (field, value) in enumerate(rows):
-            details.add_row(
-                relationship if index == 0 else "",
-                signal_id if index == 0 else "",
-                field,
-                value,
-            )
+        for field, value in rows:
+            _audit_line(console, f"{relationship} {signal_id} {field} {value}")
         if not signal.inputs:
-            inputs.add_row(signal_id, "—", "—", "—", "—", "—", "无输入")
+            _audit_line(console, f"{signal_id} — — — — — 无输入")
             continue
         for data_input in signal.inputs:
             matches = bool(data_input.hash) and record.input_fingerprint.startswith(data_input.hash)
             if not matches:
                 warnings.append(
                     f"{signal_id} 的输入 {data_input.data_id} hash 与记录指纹前缀不匹配")
-            inputs.add_row(
-                signal_id,
-                data_input.data_id,
-                data_input.source,
-                data_input.asof,
-                data_input.hash,
-                data_input.content_hash or "—",
-                "是" if matches else "异常",
+            _audit_line(
+                console,
+                f"{signal_id} {data_input.data_id} {data_input.source} {data_input.asof} "
+                f"{data_input.hash} {data_input.content_hash or '—'} {'是' if matches else '异常'}",
             )
-    console.print(details)
-    console.print(inputs)
 
 
 def _print_warnings(console: Console, warnings: list[str]) -> None:
@@ -527,9 +509,7 @@ def trace_command(
     warnings.extend(f"归因含未注册观点键：{item}" for item in orphan_ids)
     console = _console()
 
-    metadata = Table(title="不可变决策血缘")
-    metadata.add_column("字段")
-    metadata.add_column("值", overflow="fold")
+    _audit_line(console, "不可变决策血缘")
     for field, value in (
         ("decision_id", record.decision_id),
         ("scenario", record.scenario_id),
@@ -539,8 +519,7 @@ def trace_command(
         ("code_version", record.code_version),
         ("engine_version", record.engine_version or "旧记录未记录"),
     ):
-        metadata.add_row(field, str(value))
-    console.print(metadata)
+        _audit_line(console, f"{field} {value}")
 
     _print_attribution(console, record, all_views, segment_ids, warnings)
     _print_views(console, record, selected_views)

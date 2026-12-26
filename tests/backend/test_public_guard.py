@@ -84,6 +84,29 @@ def test_a_backtest_counts_by_how_many_periods_it_runs(tmp_path, monkeypatch):
         assert ("按 10 次计" in answers[-1].json()["detail"]) == (rebalance == "weekly")
 
 
+def test_readmes_state_the_limits_in_force():
+    """两份 README 写的限额是部署的人唯一看得到的依据：改了代码里的数，文字要跟着改。"""
+    each, everyone = guard.compute_gate.per_client, guard.compute_gate.total
+    monthly, weekly = routes.BACKTEST_COST["monthly"], routes.BACKTEST_COST["weekly"]
+    kept, entries, cached = store.MAX_RECORDS, outcomes.MAX_ENTRIES, store.MAX_DERIVED
+    size = {m.cls: m.kwargs for m in main_module.app.user_middleware}[guard.BodyLimit]["limit"] // 1024
+    patience = guard.BodyLimit(main_module.app, 1).patience
+    assert (guard.replay_gate.per_client, guard.replay_gate.total) == (5 * each, 5 * everyone)
+    expected = {"README.zh-CN.md": [
+        f"10 分钟最多计算 {each} 次、全站每小时最多 {everyone} 次", f"月频回测计 {monthly} 次，周频计 {weekly} 次",
+        "是前者的 5 倍", f"请求体最大 {size} KB，{patience} 秒内要发完",
+        f"最多保留 {kept} 份、结果账本 {entries} 条、回测和日更缓存各 {cached} 份",
+    ], "README.md": [
+        f"{each} computations per client every 10 minutes and {everyone} per hour site-wide",
+        f"a monthly backtest as {monthly} and a weekly one as {weekly}", "five times as large",
+        f"capped at {size} KB (413) and must arrive within {patience} seconds",
+        f"Stored decisions ({kept:,}), outcome entries ({entries}) and cached results ({cached} of each kind)",
+    ]}
+    for name, phrases in expected.items():
+        text = (store.ROOT / name).read_text(encoding="utf-8")
+        assert [p for p in phrases if p not in text] == [], name
+
+
 def test_a_full_queue_does_not_cost_the_visitor_their_allowance(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "RUNS", tmp_path)
     monkeypatch.setattr(store, "CUSTOM", store.Lane(1))
@@ -583,13 +606,16 @@ def test_a_read_only_volume_still_serves_every_page(tmp_path, monkeypatch, recor
     monkeypatch.setattr(outcomes, "OUTCOMES_PATH", runs / "outcomes.json")
     store.save(record.model_copy(update={"engine_runtime_ms": 12345.0}))
     client = TestClient(main_module.app)
+    for path in runs.iterdir():
+        path.chmod(0o400)
     runs.chmod(0o500)
     try:
         if os.access(runs, os.W_OK):
             pytest.skip("管理员账号不受目录权限限制")
         for path in ("/api/overview", "/api/decisions", "/api/outcomes", "/api/outcomes?backfill=true"):
             assert client.get(path).status_code == 200, path
-        assert client.post(RUN, json={}).json()["engine_runtime_ms"] == 12345.0
+        for shown in (client.post(RUN, json={}), client.get("/api/overview")):
+            assert shown.json()["engine_runtime_ms"] == 12345.0, "显示的仍是存下的那份"
         assert client.post(RUN, json=_settings(0.06)).status_code == 200
         monkeypatch.setattr(store, "RUNS", runs / "missing")
         assert client.get("/api/decisions").json() == []

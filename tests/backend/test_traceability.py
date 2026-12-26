@@ -212,8 +212,10 @@ def test_a_record_made_while_an_input_was_missing_is_redone_when_it_arrives(tmp_
     rewrite_demo_data("erp_inputs.csv", cut)
     before = client.post("/api/decisions/run", json={}).json()
     assert [d["input"] for d in before["degraded_inputs"]] == ["erp"]
+    saved = store.get(before["decision_id"]).model_copy(update={"engine_runtime_ms": 12345.0})
+    store.atomic_write(store._path(saved.decision_id), saved.model_dump_json())
     again = client.get(f"/api/decisions/{before['decision_id']}").json()
-    assert again["created_at"] == before["created_at"], "还缺着就仍是存下的那一份"
+    assert again["engine_runtime_ms"] == 12345.0, "还缺着就仍是存下的那一份"
     rewrite_demo_data("erp_inputs.csv", lambda _: whole["erp"])
     opened = client.get(f"/api/decisions/{before['decision_id']}").json()
     after = client.post("/api/decisions/run", json={}).json()

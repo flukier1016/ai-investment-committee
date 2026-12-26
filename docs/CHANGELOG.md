@@ -18,6 +18,11 @@
 
 ## 未发布
 
+- **命令行溯源把编号和哈希原样打出来**：表格一窄，信号编号和内容哈希会折成两行，复制出来对不上。现在这几项各占一行，不再从中间断开。请求一直发不完时，英文界面写明是请求来得太慢。
+  验收：`tests/backend/test_traceability.py::test_report_and_cli_print_the_content_hash_of_every_input`、
+  `tests/backend/test_cli.py::test_trace_reads_record_and_keeps_all_views_signals_hashes_and_full_method_names`、
+  `tests/backend/test_public_guard.py::test_a_request_that_never_finishes_is_let_go`。
+
 - **限流按实际占用的算力记账**：算好的结果再看一遍原先也占名额，溯源页每打开一次就用掉一次，打开六百次全站
   就算不了；周频回测和跑一次决策记得一样多；按编号打开没落库的决策却完全不限。现在算好的不计，月频回测
   计 3 次、周频计 10 次，按编号重算另记一本账、另排一队，排队已满没算成的退还名额。
